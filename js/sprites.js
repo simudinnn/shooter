@@ -118,12 +118,16 @@ const BUILDING_ASSET_PATHS = Object.fromEntries([
 ]);
 
 const CORE_ASSETS = {
-  spider: 'assets/enemies/zombie.png',
-  spider_walk: 'assets/enemies/zombie_walk.png',
-  spider_run: 'assets/enemies/zombie_run.png',
-  zombie_dead1: 'assets/enemies/zombie_dead1.png',
-  zombie_dead2: 'assets/enemies/zombie_dead2.png',
-  zombie_dead3: 'assets/enemies/zombie_dead3.png',
+  spitter: 'assets/enemies/zombies/spitter/spitter.png',
+  spitter_walk: 'assets/enemies/zombies/spitter/spitter_walk.png',
+  spitter_run: 'assets/enemies/zombies/spitter/spitter_run.png',
+  spitter_dead: 'assets/enemies/zombies/spitter/spitter_dead1.png',
+  spider: 'assets/enemies/zombies/walker/zombie.png',
+  spider_walk: 'assets/enemies/zombies/walker/zombie_walk.png',
+  spider_run: 'assets/enemies/zombies/walker/zombie_run.png',
+  zombie_dead1: 'assets/enemies/zombies/walker/zombie_dead1.png',
+  zombie_dead2: 'assets/enemies/zombies/walker/zombie_dead2.png',
+  zombie_dead3: 'assets/enemies/zombies/walker/zombie_dead3.png',
   scout: 'assets/enemies/scout.png',
   scout_walk: 'assets/enemies/scout_walk.png',
   scout_charge: 'assets/enemies/charge.png',
@@ -194,6 +198,8 @@ export const SPRITE_ANIM = {
     player_idle: { fps: 3, loop: true },
     player_walk: { fps: 10, loop: true },
     player_run: { fps: 14, loop: true },
+    spitter_walk: { fps: 10, loop: true },
+    spitter_run: { fps: 12, loop: true },
     spider_walk: { fps: 10, loop: true },
     spider_run: { fps: 12, loop: true },
     scout_walk: { fps: 6, loop: true, frameW: 32, frameH: 32 },
@@ -258,6 +264,7 @@ export const CHARACTER_SIZE_RATIO = CHAR_NATIVE_PX / 24;
 export const SCOUT_NATIVE_PX = 32;
 export const ENEMY_DRAW_SCALE = {
   spider: 1.53,
+  spitter: 1.53,
   /** Match spider on-screen size: 24px art × 1.45 ≈ 32px art × this scale (slightly smaller). */
   scout: 1.6
 };
@@ -338,7 +345,7 @@ function getAnimSpec(name) {
   }
   const raiderState = /^raider_(idle|walk|run)[1-3]$/.exec(name)?.[1];
   const spec = SPRITE_ANIM.sheets[raiderState ? `player_${raiderState}` : name] || {};
-  if (raiderState || /^player_(idle|walk|run)$/.test(name) || /^spider(?:_walk|_run)?$/.test(name) || /^zombie_dead[1-3]$/.test(name)) {
+  if (raiderState || /^player_(idle|walk|run)$/.test(name) || /^(?:spider|spitter)(?:_walk|_run|_dead)?$/.test(name) || /^zombie_dead[1-3]$/.test(name)) {
     return { ...spec, frameW: CHAR_NATIVE_PX, frameH: CHAR_NATIVE_PX };
   }
   return spec;

@@ -1,4 +1,4 @@
-import { Robot, Scout, createGroundErupt } from './enemies.js';
+import { Robot, Scout, isZombieType, createGroundErupt } from './enemies.js';
 import { CHUNK_WORLD, TILE, hash01, isInBase } from './worldGen.js';
 import { getNearbyTownAnchors } from './highwayGen.js';
 import { BUILDING_CHUNK_SPAWN_RATE } from './buildings.js';
@@ -9,7 +9,7 @@ const totalSpawnWeight = 100 + customSpawnEntries.reduce((sum, [, entry]) => sum
 
 function pickEnemyType(roll) {
   let weight = roll * totalSpawnWeight;
-  if (weight < 100) return 'spider';
+  if (weight < 100) return weight < 18 ? 'spitter' : 'spider';
   weight -= 100;
   for (const [type, entry] of customSpawnEntries) {
     weight -= entry.spawnWeight;
@@ -394,7 +394,7 @@ export class ChunkEntityManager {
 
     const robot = useScout
       ? Scout.createEmerging(pos.x, pos.z, 1, this.world)
-      : type === 'spider'
+      : isZombieType(type)
         ? Robot.createEmerging(pos.x, pos.z, 1, this.world, type)
         : new Robot(pos.x, pos.z, 1, type);
     robot.homeCx = chunk.cx;

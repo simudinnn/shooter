@@ -1,4 +1,4 @@
-const CACHE = 'robot-ruins-v667';
+const CACHE = 'robot-ruins-v679';
 
 function buildingKitSprites() {
   return [
@@ -210,6 +210,14 @@ const SHELL = [
 ];
 
 const ASSETS = [
+  './assets/ui/actions/e.png',
+  './assets/ui/actions/right_click.png',
+  './assets/ui/actions/reload.png',
+  './assets/ui/actions/inventory.png',
+  './assets/ui/actions/fire.png',
+  './assets/ui/actions/melee.png',
+  './assets/ui/actions/open_door.png',
+  './assets/ui/actions/pick_up.png',
   './assets/weapons/axe.png',
   './assets/weapons/shovel.png',
   './assets/weapons/broom.png',
@@ -275,12 +283,18 @@ const ASSETS = [
   ...WEAPON_SPRITES,
   ...WORLD_SPRITES,
   ...BUILDING_KIT_SPRITES,
-  './assets/enemies/zombie.png',
-  './assets/enemies/zombie_walk.png',
-  './assets/enemies/zombie_run.png',
-  './assets/enemies/zombie_dead1.png',
-  './assets/enemies/zombie_dead2.png',
-  './assets/enemies/zombie_dead3.png',
+  './assets/ui/joystick_background.png',
+  './assets/ui/joystick.png',
+  './assets/enemies/zombies/spitter/spitter.png',
+  './assets/enemies/zombies/spitter/spitter_walk.png',
+  './assets/enemies/zombies/spitter/spitter_run.png',
+  './assets/enemies/zombies/spitter/spitter_dead1.png',
+  './assets/enemies/zombies/walker/zombie.png',
+  './assets/enemies/zombies/walker/zombie_walk.png',
+  './assets/enemies/zombies/walker/zombie_run.png',
+  './assets/enemies/zombies/walker/zombie_dead1.png',
+  './assets/enemies/zombies/walker/zombie_dead2.png',
+  './assets/enemies/zombies/walker/zombie_dead3.png',
   './assets/enemies/scout.png',
   './assets/enemies/scout_walk.png',
   './assets/enemies/charge.png',

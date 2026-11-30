@@ -1,3 +1,4 @@
+import { isZombieType } from './enemies.js';
 import { TILE } from './worldGen.js';
 import { CHEST_SLOT_COUNT, rollWeightedLootSlot } from './loot.js';
 import { normalizeAmmoItem } from './ammo.js';
@@ -52,7 +53,7 @@ export class CorpseManager {
       z: robot.z,
       type: robot.type ?? 'spider',
       variant: 1 + Math.floor(Math.random() * 3),
-      slots: robot.type === 'spider' ? [] : rollCorpseLoot(robot.type),
+      slots: isZombieType(robot.type) ? [] : rollCorpseLoot(robot.type),
       flipX: robot._flipX ?? Math.random() < 0.5,
       spawnTime: time,
       despawnAt: time + CORPSE_LIFETIME_SEC,
@@ -71,11 +72,11 @@ export class CorpseManager {
   update(dt, time, onSmoke) {
     for (let i = this.corpses.length - 1; i >= 0; i--) {
       const c = this.corpses[i];
-      if (time >= c.despawnAt || (c.type !== 'spider' && this.isEmpty(c))) {
+      if (time >= c.despawnAt || (!isZombieType(c.type) && this.isEmpty(c))) {
         this._removeCorpseAt(i);
         continue;
       }
-      if (c.type === 'spider') continue;
+      if (isZombieType(c.type)) continue;
       c.smokeAcc += dt;
       const rate = 0.72;
       while (c.smokeAcc >= rate) {

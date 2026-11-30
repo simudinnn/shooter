@@ -139,7 +139,7 @@ export function extractProfile(profile, player, kills) {
   return {
     ...profile,
     deployed: false,
-    ...Object.fromEntries(['chestsSearched','packsOpened','healsUsed','trapsPlaced','extractedRaiderKills'].map(key=>[key,(profile[key]??0)+(player.raidStats?.[key]??0)])),
+    ...Object.fromEntries(['chestsSearched','packsOpened','healsUsed','trapsPlaced','extractedRaiderKills','extractedSpitterKills'].map(key=>[key,(profile[key]??0)+(player.raidStats?.[key]??0)])),
     xp: profile.xp + 120 + kills * 25,
     extractedKills: profile.extractedKills + kills,
     extractions: profile.extractions + 1,
@@ -262,6 +262,8 @@ const ROTATING_CHALLENGES=[
  {title:'Quick Return',metric:'extractions',goal:2,xp:115,cash:25,item:{kind:'material',key:'key',amount:1}},
  {title:'Clear the Street',metric:'extractedRaiderKills',goal:3,xp:170,item:{kind:'material',key:'keycard',tier:1,amount:1}},
  {title:'Supply Search',metric:'chestsSearched',goal:6,xp:135,item:{kind:'consumable',key:'bandage',amount:3}},
+ {title:'Containment',metric:'extractedSpitterKills',goal:2,xp:160,cash:55},
+ {title:'Spitter Sweep',metric:'extractedSpitterKills',goal:4,xp:220,cash:90},
  {title:'Rival Watch',metric:'extractedRaiderKills',goal:2,xp:185,cash:45,item:{kind:'material',key:'keycard',tier:1,amount:1}},
  {title:'Unsealed',metric:'packsOpened',goal:3,xp:130,item:{kind:'material',key:'equipment_pack',tier:1,amount:1}},
  {title:'Field Treatment',metric:'healsUsed',goal:4,xp:120,cash:50},
@@ -273,6 +275,7 @@ function challengeDescription({ metric, goal }) {
   switch (metric) {
     case 'extractions': return 'Extract from ' + plural('raid') + '.';
     case 'extractedKills': return 'Defeat ' + plural('zombie') + ' and extract.';
+    case 'extractedSpitterKills': return 'Defeat ' + plural('Spitter') + ' and extract.';
     case 'extractedRaiderKills': return 'Defeat ' + plural('raider') + ' and extract.';
     case 'chestsSearched': return 'Search ' + plural('different chest') + ' and extract.';
     case 'packsOpened': return 'Open ' + plural('pack') + '.';
@@ -1283,9 +1286,6 @@ export class RaidBase {
       unlocked = SHOP.find(offer => shopUnlockId(offer.item) === blueprintUnlockId(blueprint.blueprintWeapon))?.item;
       if (!unlocked) return 'This item is unavailable in the shop.';
       slots[index] = item.amount > 1 ? { ...item, amount: item.amount - 1 } : null;
-      if (!storeInStash(next, player, [{ ...blueprint, key: 'blueprint_old', amount: 1 }])) {
-        return 'Make room in your stash for the studied blueprint.';
-      }
       next.shopBlueprints = [...(next.shopBlueprints ?? []), shopUnlockId(unlocked)];
       next.stash = next.stash.map(entry => resolveBlueprint(entry, next.shopBlueprints));
       player.itemSlots = player.itemSlots.map(entry => resolveBlueprint(entry, next.shopBlueprints));
@@ -1626,7 +1626,14 @@ export class RaidBase {
     const clock = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
       .map(value => String(value).padStart(2, '0')).join(':');
     for (const timer of this.root.querySelectorAll('[data-featured-timer]')) {
-      this.pixelLabel(timer, rotation.offers.length ? clock : 'NEXT IN ' + clock, undefined, FEATURED_SHOP_COLOR);
+      timer.setAttribute('aria-label', (rotation.offers.length ? 'Ends in ' : 'Next in ') + clock);
+      const digits = timer.querySelector('.raid-featured-clock').children;
+      Array.from(clock).forEach((character, index) => {
+        const digit = digits[index];
+        if (digit.dataset.character === character) return;
+        digit.dataset.character = character;
+        this.pixelLabel(digit, character, undefined, FEATURED_SHOP_COLOR);
+      });
     }
   }
 
@@ -1644,6 +1651,17 @@ export class RaidBase {
     const timer = document.createElement('span');
     timer.className = 'raid-featured-timer';
     timer.dataset.featuredTimer = '';
+    if (!rotation.offers.length) {
+      const prefix = document.createElement('span');
+      this.pixelLabel(prefix, 'NEXT IN', undefined, FEATURED_SHOP_COLOR);
+      prefix.setAttribute('aria-hidden', 'true');
+      timer.append(prefix);
+    }
+    const clock = document.createElement('span');
+    clock.className = 'raid-featured-clock';
+    clock.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 8; i++) clock.append(document.createElement('span'));
+    timer.append(clock);
     heading.append(title, timer);
     grid.append(heading);
     const featured = rotation.offers.map((offer, index) => ({ offer, index: 'featured-' + index, temporary: true }));
@@ -1654,7 +1672,7 @@ export class RaidBase {
         if (category !== previousCategory) this.appendCatalogHeading(grid, category);
         previousCategory = category;
       }
-      const unlocked = (temporary && !offer.requiresTier) || shopOfferUnlocked(this.profile, offer);
+      const unlocked = temporary || shopOfferUnlocked(this.profile, offer);
       const price = `${offer.price} Cash`;
       const blueprintMissing = offer.blueprintOnly && !(this.profile.shopBlueprints ?? []).includes(shopUnlockId(offer.item));
       const tierMissing = (!offer.blueprintOnly || offer.requiresTier) && baseTier(this.profile, 'shop') < offer.shopTier;
@@ -1688,7 +1706,7 @@ export class RaidBase {
             if (temporary) {
               if (Date.now() >= rotation.endsAt || featuredShopWindow().endsAt !== rotation.endsAt) return 'This offer has expired.';
             }
-            if ((!temporary || offer.requiresTier) && !shopOfferUnlocked(next, offer)) return 'This item is locked.';
+            if (!temporary && !shopOfferUnlocked(next, offer)) return 'This item is locked.';
             if (next.cash < offer.price) return 'Not enough cash.';
             if (!storeInStash(next, player, [offer.item])) return 'Stash is full.';
             next.cash -= offer.price;
@@ -1944,7 +1962,9 @@ export class RaidBase {
     }
     if (label === 'BUY') button.dataset.uiCue = 'manual';
     button.disabled = disabled;
-    button.addEventListener('click', action);
+    button.addEventListener('click', (event) => {
+      if (!button.disabled) action?.(event);
+    });
     return button;
   }
 }

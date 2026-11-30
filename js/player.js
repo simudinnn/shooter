@@ -316,6 +316,8 @@ export class Player {
     this.sprintMult = 1.5;
     this.maxHealth = 100;
     this.health = 100;
+    this.infectionRemaining = 0;
+    this.infectionTick = 0;
     this.alive = true;
     this.radius = PLAYER_HIT_RADIUS;
     this.learnedBlueprints = new Set();
@@ -372,6 +374,8 @@ export class Player {
     this.z = data.z;
     this.angle = data.angle ?? 0;
     this.health = data.health;
+    this.infectionRemaining = data.infectionRemaining ?? 0;
+    this.infectionTick = data.infectionTick ?? 0;
     this.maxHealth = data.maxHealth ?? 100;
     this.shield = data.shield ?? 0;
     this.armor = data.armor ?? 0;
@@ -1471,6 +1475,24 @@ export class Player {
     this.addAmmoToInventory(ammoType, this.weapon.magSize * 3);
     this._saveWeaponState();
     return 'Full resupply';
+  }
+
+  infect(duration) {
+    if (!this.alive || this.infectionRemaining > 0) return;
+    this.infectionRemaining = duration;
+    this.infectionTick = 0;
+  }
+
+  updateInfection(dt) {
+    if (!this.alive || this.infectionRemaining <= 0) return;
+    const elapsed = Math.min(dt, this.infectionRemaining);
+    this.infectionRemaining -= elapsed;
+    this.infectionTick += elapsed;
+    const ticks = Math.floor(this.infectionTick + 1e-8);
+    if (!ticks) return;
+    this.infectionTick -= ticks;
+    this.health = Math.max(0, this.health - ticks * 5);
+    this.alive = this.health > 0;
   }
 
   updateAdrenaline(time) {

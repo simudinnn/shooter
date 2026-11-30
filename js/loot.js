@@ -68,7 +68,6 @@ const VALUABLE_LOOT_MULTIPLIERS = {
   electrical_comp: 2.1,
   electrical_trans: 1.5,
   military_comp: 1.9,
-  blueprint_old: 1.4,
 };
 
 function materialLootWeight(entry) {
@@ -95,12 +94,6 @@ const LOOT_ENTRIES = [
   {
     "key": "blueprint",
     "rarity": "epic",
-    "min": 1,
-    "max": 1
-  },
-  {
-    "key": "blueprint_old",
-    "rarity": "rare",
     "min": 1,
     "max": 1
   },

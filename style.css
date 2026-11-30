@@ -5480,3 +5480,269 @@ body.mobile-ui #overlay #pause-menu .menu-btn-stack > button.ui-slice-button > .
   height: 15px;
   zoom: 1;
 }
+.raid-featured-timer,
+.raid-featured-clock {
+  display: inline-flex;
+  align-items: center;
+}
+.raid-featured-timer { gap: 6px; }
+.raid-featured-clock > span {
+  display: grid;
+  place-items: center;
+}
+/* Individual digit images include 3px of canvas padding at the standard text size. */
+.raid-featured-clock > span + span {
+  margin-inline-start: calc(-4px * var(--desktop-ui-scale, 1));
+}
+
+#ammo-display.hidden { display: none; }
+
+#mobile-controls #mb-interact[hidden] {
+  display: grid;
+  visibility: hidden;
+  pointer-events: none;
+}
+#interact-prompt { gap: 8px; }
+.raid-action-prompt-icon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  zoom: var(--desktop-ui-scale, 1);
+  background-size: 100% 200%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+#interact-prompt[data-action="right_click"] .raid-action-prompt-icon {
+  background-image: url('assets/ui/actions/right_click.png');
+}
+#interact-prompt[data-action="e"] .raid-action-prompt-icon {
+  background-image: url('assets/ui/actions/e.png');
+}
+@media (prefers-reduced-motion: no-preference) {
+  .raid-action-prompt-icon { animation: action-prompt-frames 900ms steps(1, end) infinite; }
+}
+@keyframes action-prompt-frames {
+  50% { background-position: 0 100%; }
+}
+
+#mobile-controls button:has(> .mb-action-icon) { position: relative; }
+#mobile-controls .mb-action-icon {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+#mobile-controls #mb-fire .mb-action-icon {
+  width: clamp(38px, 11vw, 54px);
+  height: clamp(38px, 11vw, 54px);
+}
+body.mobile-ui #mobile-hotbar .mb-btn-icon {
+  padding: 0;
+  scale: 1.2;
+}
+body.mobile-ui #pause-menu .menu-frame {
+  width: min(88vw, 420px);
+  max-height: 88dvh;
+  padding: 8px 12px;
+}
+body.mobile-ui #pause-menu #raid-pause-challenges { padding: 4px; }
+body.mobile-ui #pause-menu #raid-pause-challenges article { padding: 5px 7px; }
+body.mobile-ui #raid-base #raid-base-upgrade {
+  width: min(420px, 88vw);
+  max-height: 76dvh;
+  padding: 10px 12px;
+}
+body.mobile-ui #raid-base #raid-base-upgrade #raid-upgrade-preview:has(.raid-upgrade-item) {
+  grid-template-columns: repeat(auto-fit, minmax(0, 50px));
+  gap: 4px;
+}
+body.mobile-ui #raid-base #raid-base-upgrade .raid-upgrade-item > img {
+  width: 50px;
+  height: 50px;
+  padding: 4px;
+}
+body.mobile-ui #raid-base #raid-base-upgrade #raid-upgrade-cost > img {
+  width: 32px;
+  height: 32px;
+}
+body.mobile-ui #raid-base .raid-base-overview > .raid-base-section {
+  box-sizing: border-box;
+  padding: 5px 6px;
+  overflow-y: auto;
+}
+body.mobile-ui #raid-base #raid-challenges {
+  grid-auto-rows: auto;
+  align-content: start;
+  gap: 4px;
+}
+body.mobile-ui #raid-base #raid-challenges article {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 4px 6px;
+}
+body.mobile-ui #raid-base #raid-challenges article > :is(h3, p, .raid-challenge-progress) {
+  grid-column: 1 / -1;
+}
+body.mobile-ui #raid-base #raid-challenges article :is(h3, p) .inv-pixel-text-img {
+  max-height: 25px;
+  object-fit: contain;
+  object-position: left;
+}
+body.mobile-ui #raid-base .raid-challenge-rewards {
+  grid-column: 1;
+  gap: 3px;
+  padding-top: 2px;
+}
+body.mobile-ui #raid-base .raid-challenge-rewards > img:not(.inv-pixel-text-img) {
+  width: 18px;
+  height: 18px;
+}
+body.mobile-ui #overlay #raid-base #raid-challenges article > button.ui-slice-button {
+  grid-column: 2;
+  --ui-btn-border: 4px;
+  min-height: 22px;
+  padding: 2px 4px;
+}
+body.mobile-ui #overlay #raid-base #raid-challenges article > button > .inv-pixel-text-img {
+  height: 11px;
+  zoom: 1;
+}
+button:disabled > * { pointer-events: none; }
+body.mobile-ui #raid-base #raid-base-upgrade[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(380px, 88vw);
+  max-height: min(82dvh, calc(100dvh - var(--mobile-safe-top) - var(--mobile-safe-bottom)));
+  padding: 8px 10px;
+}
+body.mobile-ui #raid-base #raid-base-upgrade > :is(h2, p, .raid-upgrade-requirements, form) {
+  flex-shrink: 0;
+  margin-block: 0;
+}
+body.mobile-ui #raid-base #raid-base-upgrade #raid-upgrade-preview {
+  min-height: 0;
+  overflow-y: auto;
+  margin-block: 0;
+}
+body.mobile-ui #raid-base #raid-base-upgrade #raid-upgrade-preview:has(.raid-upgrade-item) {
+  grid-template-columns: repeat(auto-fit, 40px);
+}
+body.mobile-ui #raid-base #raid-base-upgrade .raid-upgrade-item > img {
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+}
+body.mobile-ui #overlay #raid-base #raid-base-upgrade form > button.ui-slice-button {
+  --ui-btn-border: 4px;
+  min-height: 28px;
+  padding: 2px 6px;
+}
+:is(#overlay, #inventory, #hud, #mobile-controls) button.ui-slice-button:disabled:not(.raid-base-slot, .inv-slot-sprite) {
+  border-image-source: url('assets/ui/ui_button_9slice.png') !important;
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+  scale: none !important;
+  filter: grayscale(1) !important;
+  box-shadow: none !important;
+  cursor: default;
+}
+:is(#overlay, #inventory, #hud, #mobile-controls) button.ui-slice-button:disabled:not(.raid-base-slot, .inv-slot-sprite)::after {
+  opacity: 0 !important;
+  animation: none !important;
+  transition: none !important;
+}
+body.game-active.mobile-ui #mobile-actions {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  justify-content: end;
+  align-items: end;
+  column-gap: 6px;
+  row-gap: 8px;
+  max-width: none;
+  pointer-events: none;
+}
+body.game-active.mobile-ui #mobile-actions > button { justify-self: end; }
+body.game-active.mobile-ui .mobile-fire-cluster {
+  grid-column: 1 / -1;
+  gap: clamp(7px, 2vw, 14px);
+}
+body.game-active.mobile-ui #mobile-controls #mb-fire {
+  align-self: center;
+}
+body.game-active.mobile-ui .joystick-base {
+  border: 0;
+  background: url('assets/ui/joystick_background.png') center / 100% 100% no-repeat;
+  box-shadow: none;
+  image-rendering: pixelated;
+  touch-action: none;
+}
+body.game-active.mobile-ui .joystick-knob {
+  width: 44.4444%;
+  height: 44.4444%;
+  border: 0;
+  border-radius: 0;
+  background: url('assets/ui/joystick.png') center / 100% 100% no-repeat;
+  box-shadow: none;
+  image-rendering: pixelated;
+}
+body.game-active.mobile-ui #mb-pause {
+  min-inline-size: 0;
+  padding: 0;
+}
+body.game-active.mobile-ui #hud-bottom-left {
+  left: calc(max(var(--mobile-gutter), env(safe-area-inset-left, 0px)) + var(--mobile-pause-size) + 18px);
+}
+body.game-active.mobile-ui #health-panel {
+  width: min(168px, calc(100dvw - var(--mobile-pause-size) - var(--mobile-gutter) * 3 - 18px));
+}
+body.game-active.mobile-ui #mobile-actions > .mb-btn {
+  width: 48px;
+  height: 48px;
+}
+body.game-active.mobile-ui #mobile-controls .mb-fire.ui-slice-button {
+  width: clamp(58px, 16vw, 82px);
+  height: clamp(58px, 16vw, 82px);
+}
+body.game-active.mobile-ui #mobile-controls button.mb-hotbar {
+  position: relative;
+  width: 54px;
+  height: 54px;
+}
+body.game-active.mobile-ui #mobile-controls .mb-action-icon {
+  width: 34px;
+  height: 34px;
+}
+body.game-active.mobile-ui #mobile-controls #mb-fire .mb-action-icon {
+  width: 80%;
+  height: 80%;
+}
+body.game-active.mobile-ui #mobile-hotbar .mb-btn-icon {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: 90%;
+  height: 90%;
+  object-fit: contain;
+  scale: none;
+}
+body.game-active.mobile-ui #mobile-controls button {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
+body.game-active.mobile-ui #mobile-controls button::after {
+  content: none !important;
+}
+body.game-active.mobile-ui #mobile-controls #mb-interact {
+  animation: none;
+}
+body.game-active #health-bar.infected {
+  background: linear-gradient(#a2e946, #4a9b23);
+  box-shadow: inset 0 2px #d5ff9b88;
+}

@@ -64,6 +64,7 @@ export class VirtualJoystick {
     this.active = false;
     this.touchId = null;
     this._mouseDown = false;
+    this.baseEl.classList.remove('joystick-active');
     this.knobEl.style.transform = 'translate(-50%, -50%)';
     this.value = { x: 0, y: 0 };
     this.onChange(0, 0);
@@ -74,6 +75,7 @@ export class VirtualJoystick {
     if (this.active) return;
     const t = e.changedTouches[0];
     this.active = true;
+    this.baseEl.classList.add('joystick-active');
     this.touchId = t.identifier;
     this._updateFromClient(t.clientX, t.clientY);
   }
@@ -104,6 +106,7 @@ export class VirtualJoystick {
     e.preventDefault();
     this._mouseDown = true;
     this.active = true;
+    this.baseEl.classList.add('joystick-active');
     this._updateFromClient(e.clientX, e.clientY);
   }
 

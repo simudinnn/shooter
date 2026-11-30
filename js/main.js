@@ -11,7 +11,7 @@ import { World, TILE } from './world.js';
 import { AuthoredRaidWorld, MAP_FOG_TILES, parseRaidMap, isRoofAsset, isMapOverlay, isEdgeGrass } from './authoredRaidMap.js';
 import { ChunkEntityManager } from './chunkEntities.js';
 import { unpackTintGradient, isTreeFoliage, treeOccludesPlayer, rollWorldSeed, setWorldSeed, getWorldSeed } from './worldGen.js';
-import { Robot, Raider, createGroundSpew, updateParticles, createExplosion } from './enemies.js';
+import { Robot, Raider, isZombieType, createGroundSpew, updateParticles, createExplosion } from './enemies.js';
 import { CorpseManager, corpseSpriteName, CORPSE_DRAW_SCALE } from './corpses.js';
 import { Player, BulletPool, WEAPONS, MELEE_WEAPONS, GUN_HOLD_OFFSET, HUMAN_WALK_RATE, HUMAN_SPRINT_RATE, findBulletSpawn } from './player.js';
 import {
@@ -206,6 +206,7 @@ class Game {
       powerupStatus: document.getElementById('powerup-status'),
       interactPrompt: document.getElementById('interact-prompt'),
       weaponName: document.getElementById('weapon-name'),
+      ammoDisplay: document.getElementById('ammo-display'),
       ammoCurrent: document.getElementById('ammo-current'),
       ammoReserve: document.getElementById('ammo-reserve'),
       ammoIcon: document.getElementById('ammo-icon'),
@@ -924,7 +925,7 @@ class Game {
       if (!this.running || this.paused) return;
       if (this.mobile) {
         this._tryInteract();
-      } else {
+      } else if (!this._canCallHatch() || !this._callHatch()) {
         this.inventoryUI.toggle();
       }
       return;
@@ -964,6 +965,11 @@ class Game {
     document.addEventListener('click', (event) => {
       if (!event.target.closest?.('#overlay, #inventory, #hud button, #mb-pause')) return;
       const control = event.target.closest?.('button, [role="button"], .inv-slot-sprite, input, select, label');
+      if (control?.matches(':disabled, [aria-disabled="true"]')) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       if (control?.dataset.uiCue === 'manual' || control?.id === 'raid-deploy-confirm') return;
       const button = control?.matches('button:not(.inv-slot-sprite), [role="button"]')
         && !control.disabled && control.getAttribute('aria-disabled') !== 'true';
@@ -1414,7 +1420,7 @@ class Game {
   /** Depth in front of enemy sprites — sparks sort at body center but enemies use feet Z. */
   _inFrontOfEnemySortZ(wx, wz) {
     let z = wz;
-    for (const type of ['spider', 'scout']) {
+    for (const type of ['spider', 'spitter', 'scout']) {
       z = Math.max(z, this._feetSortZ(wx, wz, getEnemyNativePx(type), getEnemyDrawScale(type)));
     }
     return z + 0.04;
@@ -1496,7 +1502,7 @@ class Game {
       this.player = new Player();
       const spawn = this.world.getPlayerSpawn();
       if (raidKit) {
-        this.player.applySaveData({ ...raidKit, x: spawn.x, z: spawn.z, health: 100, maxHealth: 100, shield: 0, armor: 0, alive: true, powerUps: {} });
+        this.player.applySaveData({ ...raidKit, x: spawn.x, z: spawn.z, health: 100, maxHealth: 100, shield: 0, armor: 0, alive: true, infectionRemaining: 0, infectionTick: 0, powerUps: {} });
       }
       this.player.x = spawn.x;
       this.player.z = spawn.z;
@@ -1511,7 +1517,7 @@ class Game {
     };
     this._nextTerrainWarmup = 0;
     await this._paintLoadingProgress(0.82, 'Locating extraction hatches…');
-    this.player.raidStats={};
+    this.player.raidStats = { ...saveData?.player?.raidStats };
     this.hatches = raidKit ? (raidMap ? this.world.mapHatches : this._placeHatches()) : [];
     await this._paintLoadingProgress(1, 'Entering the Ruins…');
     this.nearestHatch = null;
@@ -1836,6 +1842,7 @@ class Game {
     if (inventoryOpen) this._updateCameraFollow(dt);
     if (!this._isSpawnRevealActive()) {
     this.player.updateAdrenaline(time);
+    this.player.updateInfection(dt);
     this._updateTreeFades(dt);
     const reloadResult = this.player.updateReload(time);
     if (reloadResult?.ejectCasings > 0) {
@@ -1877,7 +1884,7 @@ class Game {
         && item.flight <= 0 && !item.done && Math.hypot(robot.x - item.x, robot.z - item.z) <= TILE * 12);
       if (lure && !(robot.zombieHitPause > 0)) {
         robot.zombieRunning = false;
-        if (robot.type === 'spider') robot.speed = robot.baseSpeed;
+        if (isZombieType(robot.type)) robot.speed = robot.baseSpeed;
         robot.combatTarget = null;
         robot.searchPhase = 'investigate';
         robot.hasLastKnown = true;
@@ -1892,7 +1899,7 @@ class Game {
           const offset = this._soundOffset(robot);
           const distance = Math.hypot(offset.x, offset.z);
           if (robot.type === 'scout') this.audio.scoutStomp(distance, offset);
-          else this.audio.enemyFootstep(distance, offset, robot.type === 'spider');
+          else this.audio.enemyFootstep(distance, offset, isZombieType(robot.type));
         }
         continue;
       }
@@ -1921,6 +1928,9 @@ class Game {
           return this._damageRobot(target, r.meleeDamage, r.x, r.z, null, false);
         }
         if (this.player.takeDamage(r.meleeDamage, time)) {
+          if (r.type === 'spitter' && this.player.infectionRemaining <= 0 && Math.random() < 0.35) {
+            this.player.infect(5 + Math.floor(Math.random() * 6));
+          }
           this.player.applyMeleeKnockback(r.x, r.z, 2.2 + r.meleeDamage * 0.04);
           this.audio.playerHurt(this._soundOffset(this.player));
           this.el.damageFlash.classList.add('active');
@@ -1943,7 +1953,7 @@ class Game {
           robot.groundSpewAcc -= spewRate;
           this.particles.push(...createGroundSpew(robot.x, robot.z, intensity));
         }
-      } else if (robot.alive && robot.type !== 'spider') {
+      } else if (robot.alive && !isZombieType(robot.type)) {
         const ratio = robot.healthRatio;
         const bodySpread = robot.radius * 1.15;
         if (ratio <= 0.5) {
@@ -1971,7 +1981,7 @@ class Game {
           if (step > 0) {
             const dist = Math.hypot(robot.x - this.player.x, robot.z - this.player.z);
             if (robot.type === 'scout') this.audio.scoutStomp(dist, this._soundOffset(robot));
-            else this.audio.enemyFootstep(dist, this._soundOffset(robot), robot.type === 'spider');
+            else this.audio.enemyFootstep(dist, this._soundOffset(robot), isZombieType(robot.type));
           }
         }
       } else {
@@ -2047,11 +2057,11 @@ class Game {
     this._raidersSpawned=true;
     const anchors=this.chests.chests.length?[...this.chests.chests]:[{x:this.player.x+36,z:this.player.z,spawnOnly:true}];
     for(let i=anchors.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[anchors[i],anchors[j]]=[anchors[j],anchors[i]];}
-    const limit = 8 + Math.floor(Math.random() * 5);
+    const limit = 4 + Math.floor(Math.random() * 3);
     const bounds = this.world.bounds;
     for (let i = anchors.length; i < limit * 2; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const distance = 40 + Math.random() * 90;
+      const distance = 65 + Math.random() * 65;
       const x = this.player.x + Math.sin(angle) * distance;
       const z = this.player.z + Math.cos(angle) * distance;
       if (!bounds || (x > bounds.minX && x < bounds.maxX && z > bounds.minZ && z < bounds.maxZ)) {
@@ -2067,7 +2077,7 @@ class Game {
         const x=chest.x+Math.sin(angle)*distance,z=chest.z+Math.cos(angle)*distance;
         const bounds=this.world.bounds;
         if(bounds&&(x<bounds.minX+2||x>bounds.maxX-2||z<bounds.minZ+2||z>bounds.maxZ-2))continue;
-        if(Math.hypot(x-this.player.x,z-this.player.z)<24||this.robots.some(npc=>npc.alive&&Math.hypot(npc.x-x,npc.z-z)<4))continue;
+        if(Math.hypot(x-this.player.x,z-this.player.z)<60||this.robots.some(npc=>npc.alive&&Math.hypot(npc.x-x,npc.z-z)<4))continue;
         const npc=new Raider(x,z,chest.spawnOnly?null:chest);
         const shape=npc.getMoveCollider();
         if(this.world.checkCollisionShape(x,z,{...shape,radius:shape.radius+0.35},false,{buildings:this.buildings}))continue;
@@ -2325,7 +2335,7 @@ class Game {
     })) return;
     const isRaider = robot.type === 'raider';
     const soundOffset = this._soundOffset(robot);
-    if (isRaider || robot.type === 'spider') {
+    if (isRaider || isZombieType(robot.type)) {
       this.audio.playerHurt(soundOffset);
       this.particles.push(...createBloodSplatter(robot.x, robot.z, fromX, fromZ, damage));
     } else {
@@ -2353,6 +2363,10 @@ class Game {
       }
       if (playerCredit) {
         this.kills++;
+        if (robot.type === 'spitter') {
+          const stats = this.player.raidStats;
+          stats.extractedSpitterKills = (stats.extractedSpitterKills ?? 0) + 1;
+        }
         if (this.raidProfile) {
           const reached = challengeProgress(this.raidProfile, this.kills).find((challenge) =>
             !challenge.claimed && challenge.metric === 'extractedKills' && challenge.progress >= challenge.goal && challengeProgress(this.raidProfile, this.kills - 1).some((entry) => entry.id === challenge.id && entry.progress < entry.goal));
@@ -2363,7 +2377,7 @@ class Game {
       this.corpses.spawnFromRobot(robot, time);
       const idx = this.robots.indexOf(robot);
       if (idx >= 0) this.robots.splice(idx, 1);
-      if (robot.type === 'spider') return true;
+      if (isZombieType(robot.type)) return true;
       this.audio.explosion(this._soundOffset(robot));
       this.particles.push(...createExplosion(robot.x, robot.z));
       this.particles.push(...createRobotDeathFx(robot.x, robot.z, robot.radius * 1.1));
@@ -3684,7 +3698,7 @@ class Game {
           ctx.ellipse(s.x, s.y + 9, 8 + hole * 6, 3 + hole * 3, 0, 0, Math.PI * 2);
         ctx.fill();
         }
-        const bodySheet = robotMoving && robot.zombieRunning ? 'spider_run' : getEnemyBodySheet(robot.type, robotMoving, shootPhase);
+        const bodySheet = robotMoving && robot.zombieRunning ? `${robot.type}_run` : getEnemyBodySheet(robot.type, robotMoving, shootPhase);
         const bodyAnim = getEnemyBodyAnim(
           robot.type,
           robotMoving,
@@ -4017,23 +4031,6 @@ class Game {
     if (fillW > 0) ctx.fillRect(bx, by, fillW, barH);
   }
 
-  _positionInteractPromptAbovePlayer() {
-    if (!this.player || !this.el.interactPrompt) return;
-    this._syncCamPixels();
-    const ps = this._worldToScreen(this.player.x, this.player.z);
-    const rect = this.canvas.getBoundingClientRect();
-    const scaleX = rect.width / INTERNAL_W;
-    const scaleY = rect.height / INTERNAL_H;
-    const clientX = rect.left + ps.x * scaleX;
-    const feetLift = (spriteFeetOffset(CHAR_NATIVE_PX, SPRITE_PLAYER) + CHAR_NATIVE_PX * SPRITE_PLAYER) * scaleY;
-    const desiredY=rect.top+ps.y*scaleY-(this.mobile?feetLift*0.35:feetLift);
-    const clientY=this.mobile?Math.max(64,Math.min(desiredY,(window.visualViewport?.height??innerHeight)-16)):desiredY;
-    this.el.interactPrompt.style.left = `${clientX}px`;
-    this.el.interactPrompt.style.top = `${clientY}px`;
-    this.el.interactPrompt.style.bottom = 'auto';
-    this.el.interactPrompt.style.transform = 'translate(-50%, -100%)';
-  }
-
   _setMobileSlotBtn(id, item, fallbackLabel) {
     const btn = document.getElementById(id);
     if (!btn) return;
@@ -4054,9 +4051,20 @@ class Game {
     this._mobileSlotIcons.set(btn, { src, img });
   }
 
+  _syncMobileFireIcon(player) {
+    const button = document.getElementById('mb-fire');
+    const firing = !!player?.getWeapon();
+    const mode = firing ? 'fire' : 'melee';
+    if (button.dataset.mode === mode) return;
+    button.dataset.mode = mode;
+    button.querySelector('img').src = 'assets/ui/actions/' + mode + '.png';
+    button.setAttribute('aria-label', firing ? 'Fire' : 'Melee attack');
+  }
+
   _syncMobileQuickBar() {
     if (!this.mobile) return;
     const p = this.player;
+    this._syncMobileFireIcon(p);
     this._setMobileSlotBtn('mb-hand-0', p?.getHandSlotItem(0), '1');
     this._setMobileSlotBtn('mb-hand-1', p?.getHandSlotItem(1), '2');
     document.getElementById('mb-hand-0')?.classList.toggle('mb-active', p?.activeHandSlot === 0);
@@ -4100,17 +4108,21 @@ class Game {
       this._setPixelText(document.getElementById('reload-label'), charging ? 'Charging' : 'Reloading', PIXEL_TEXT_SCALE);
     }
     const hpPct = (this.player.health / this.player.maxHealth) * 100;
+    const infected = this.player.infectionRemaining > 0;
+    this.el.healthBar.classList.toggle('infected', infected);
     this.el.healthBar.style.width = `${hpPct}%`;
     this.el.armorWrap.classList.toggle('hidden', this.player.armor <= 0);
     this.el.armorBar.style.width = `${2 * this.player.armor}%`;
     this._setPixelText(this.el.armorText, String(Math.ceil(this.player.armor)), PIXEL_TEXT_SCALE_SM);
-    this._setPixelText(
+    setElementPixelText(
       this.el.healthText,
       String(Math.ceil(this.player.health)) + (this.player.shield > 0 ? ` (+${Math.ceil(this.player.shield)})` : ''),
       PIXEL_TEXT_SCALE,
+      { fillColor: infected ? '#a4ed53' : undefined },
     );
     const accessItem=this.player.getHandSlotItem(this.player.activeHandSlot);
     this._setPixelText(this.el.weaponName, isAccessItem(accessItem)?getItemDisplayName({...accessItem,amount:1}):w?.name ?? 'Hand', PIXEL_TEXT_SCALE);
+    this.el.ammoDisplay.classList.toggle('hidden', this.player.isMeleeActive() || this.player.isUnarmed());
     if (this.player.isMeleeActive() || this.player.isUnarmed()) {
       this._setPixelText(this.el.ammoCurrent, '-', PIXEL_TEXT_SCALE);
       this._setPixelText(this.el.ammoReserve, '-', PIXEL_TEXT_SCALE);
@@ -4189,35 +4201,51 @@ class Game {
     const canPickupDropMobile = !this.inventoryUI.open && this.mobile && nearbyDrop && !interactDoor && !canOpenChest && !canOpenCorpse;
     const canPickupDrop = canPickupDropDesktop || canPickupDropMobile;
     const canToggleDoor = !this.inventoryUI.open && interactDoor;
-    const mbInteract = document.getElementById('mb-interact');
-    mbInteract?.classList.toggle('mb-nearby', canToggleDoor || canOpenChestMobile || canOpenCorpseMobile || canPickupDropMobile);
     const pickupDrop = canPickupDrop ? (hoveredDrop ?? nearbyDrop) : null;
     const canCallHatch = this._canCallHatch();
-    if (canCallHatch) mbInteract?.classList.add('mb-nearby');
-    const showPrompt = canCallHatch || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop;
-    this.el.interactPrompt.classList.toggle('hidden', this.mobile || !showPrompt);
+    const lockedLabel = interactDoor?.lockType && !interactDoor.unlocked
+      ? (interactDoor.lockType === 'key' ? 'Locked (Key)' : 'Locked (Keycard ' + ['', 'I', 'II', 'III'][interactDoor.lockTier ?? 1] + ')')
+      : null;
+    const mbInteract = document.getElementById('mb-interact');
+    const mobileAction = canCallHatch ? ['pick_up', 'Call extract']
+      : canToggleDoor && !lockedLabel ? ['open_door', interactDoor.doorOpen ? 'Close door' : 'Open door']
+      : canOpenChestMobile || canOpenCorpseMobile || canPickupDropMobile ? ['pick_up', 'Loot'] : null;
+    if (this.mobile) {
+      mbInteract.hidden = !mobileAction || this._isSpawnRevealActive();
+      mbInteract.classList.toggle('mb-nearby', !!mobileAction);
+      if (mobileAction) {
+        const [icon, label] = mobileAction;
+        const img = mbInteract.querySelector('img');
+        const src = 'assets/ui/actions/' + icon + '.png';
+        if (img.getAttribute('src') !== src) img.src = src;
+        if (mbInteract.title !== label) mbInteract.title = label;
+      }
+    }
+
+    const showPrompt = !this.mobile && (canCallHatch || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
+    const prompt = this.el.interactPrompt;
+    prompt.classList.toggle('hidden', !showPrompt);
     if (showPrompt) {
       const doorVerb = interactDoor?.doorOpen ? 'close' : 'open';
-      const lockedLabel=interactDoor?.lockType&&!interactDoor.unlocked
-        ?(interactDoor.lockType==='key'?'Locked (Key)':'Locked (Keycard '+(['','I','II','III'][interactDoor.lockTier??1])+')'):null;
-      if (this.mobile) {
-        const mobileText = canCallHatch ? 'E Call Extract' : canToggleDoor
-          ? (lockedLabel??`E to ${doorVerb} door`)
-          : (canOpenCorpse ? 'E to loot' : (pickupDrop ? `E ${pickupDrop.label}` : 'E to open'));
-        setElementPixelText(this.el.interactPrompt, mobileText, PIXEL_TEXT_SCALE);
-        this._positionInteractPromptAbovePlayer();
-      } else {
-        const mx = this.mouse.clientX;
-        const my = this.mouse.clientY;
-        const desktopText = canCallHatch ? 'RMB to call extract' : canToggleDoor
-          ? (lockedLabel??`RMB to ${doorVerb} door`)
-          : (canOpenCorpse ? 'RMB to loot' : (pickupDrop ? `RMB ${pickupDrop.label}` : 'RMB to open'));
-        setElementPixelText(this.el.interactPrompt, desktopText, PIXEL_TEXT_SCALE);
-        this.el.interactPrompt.style.left = `${mx}px`;
-        this.el.interactPrompt.style.top = `${my - 28}px`;
-        this.el.interactPrompt.style.bottom = 'auto';
-        this.el.interactPrompt.style.transform = 'translate(-50%, -100%)';
+      const text = canCallHatch ? 'to call extract' : canToggleDoor
+        ? (lockedLabel ?? ('to ' + doorVerb + ' door'))
+        : canOpenCorpse ? 'to loot' : pickupDrop ? pickupDrop.label : 'to open';
+      const action = canCallHatch ? 'e' : canToggleDoor && lockedLabel ? '' : 'right_click';
+      if (prompt.dataset.text !== text || prompt.dataset.action !== action) {
+        const icon = document.createElement('span');
+        icon.className = 'raid-action-prompt-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        setElementPixelText(label, text, PIXEL_TEXT_SCALE);
+        prompt.replaceChildren(...(action ? [icon, label] : [label]));
+        prompt.dataset.text = text;
+        prompt.dataset.action = action;
+        prompt.setAttribute('aria-label', (action === 'e' ? 'E ' : action ? 'Right click ' : '') + text);
       }
+      prompt.style.left = this.mouse.clientX + 'px';
+      prompt.style.top = (this.mouse.clientY - 28) + 'px';
+      prompt.style.bottom = 'auto';
+      prompt.style.transform = 'translate(-50%, -100%)';
     } else {
       this.el.interactPrompt.style.left = '';
       this.el.interactPrompt.style.top = '';

@@ -38,6 +38,8 @@ function playerMoveRadius(ppu) {
 /** Base robot enemy — `type` selects sprite sheet (spider, walker, scout, …). */
 export const SCOUT_SPAWN_SHARE = 0.12;
 
+export const isZombieType = type => type === 'spider' || type === 'spitter';
+
 export class Robot {
   constructor(x, z, wave = 1, type = 'spider') {
     this.type = type;
@@ -46,20 +48,22 @@ export class Robot {
     this.spawnWave = wave;
     this.angle = Math.random() * Math.PI * 2;
     const waveScale = 1 + (wave - 1) * 0.1;
-    this.health = Math.floor(60 * waveScale);
+    const spitter = type === 'spitter';
+    const speedMultiplier = spitter ? 0.78 : 1;
+    this.health = Math.floor((spitter ? 80 : 60) * waveScale);
     this.maxHealth = this.health;
     this.alive = true;
-    this.baseSpeed = (10 + Math.random() * 2.2) * (1 + (wave - 1) * 0.05);
+    this.baseSpeed = (10 + Math.random() * 2.2) * speedMultiplier * (1 + (wave - 1) * 0.05);
     this.speed = this.baseSpeed;
-    this.zombieRunSpeed = type === 'spider' && Math.random() < 0.35
-      ? (13 + Math.random() * 4) * (1 + (wave - 1) * 0.05)
+    this.zombieRunSpeed = isZombieType(type) && Math.random() < 0.35
+      ? (13 + Math.random() * 4) * speedMultiplier * (1 + (wave - 1) * 0.05)
       : 0;
     this.zombieHitPause = 0;
     this.zombieRunning = false;
     this.radius = 1.45;
     this.moveRadius = 0.95;
-    this.meleeDamage = Math.floor((12 + Math.random() * 10) * (1 + (wave - 1) * 0.07));
-    this.meleeRange = type === 'spider' ? 1.35 : 2.1;
+    this.meleeDamage = Math.floor((12 + Math.random() * 10) * (spitter ? 1.3 : 1) * (1 + (wave - 1) * 0.07));
+    this.meleeRange = isZombieType(type) ? 1.35 : 2.1;
     this.attackRate = Math.max(0.45, 0.75 + Math.random() * 0.35 - (wave - 1) * 0.03);
     this.meleeCooldown = 0.3 + Math.random() * 0.5;
     this.walkPhase = Math.random() * Math.PI * 2;
@@ -320,7 +324,7 @@ export class Robot {
   _chaseMove(dt, player, world, robots, buildings, time) {
     const prevX = this.x;
     const prevZ = this.z;
-    const doorGoal=this.type==='spider'?this._doorGoal:this.type==='raider'&&world.raidMap?getDoorPursuitGoal(this,{x:player.x,z:entityFeetZ(player)},world,buildings,time,1):null;
+    const doorGoal=isZombieType(this.type)?this._doorGoal:this.type==='raider'&&world.raidMap?getDoorPursuitGoal(this,{x:player.x,z:entityFeetZ(player)},world,buildings,time,1):null;
     const nav = updateChaseNav(this, player, world, buildings, time, dt,doorGoal);
     if (nav.forget) {
       resetNavPlan(ensureNavState(this));
@@ -378,7 +382,7 @@ export class Robot {
     if (walkRate > 0) {
       this.walkPhase += dt * walkRate;
     }
-    if (this.type === 'spider' && this.moving) {
+    if (isZombieType(this.type) && this.moving) {
       if (Math.abs(dx) > 0.001) this._flipX = dx < 0;
     } else {
       this._flipX = resolveFlipX(this.angle, this._flipX ?? false);
@@ -511,7 +515,7 @@ export class Robot {
       return;
     }
 
-    if (this.type === 'spider') {
+    if (isZombieType(this.type)) {
       this.zombieRunning = false;
       this.speed = this.baseSpeed;
       if (this.zombieHitPause > 0) {
@@ -588,7 +592,7 @@ export class Robot {
       ) {
         const hit = onMeleeHit(this);
         this.meleeCooldown = this.attackRate;
-        if (this.type === 'spider' && hit) {
+        if (isZombieType(this.type) && hit) {
           this.zombieHitPause = 0.2;
           this.moving = false;
           this.bob = 0;

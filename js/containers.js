@@ -15,7 +15,7 @@ const EQUIPMENT_BY_TIER = [
 ];
 const ARCHIVE_BY_TIER = [
   ['phone', 'phone', 'jewlery'],
-  ['jewlery', 'laptop', 'blueprint_old'],
+  ['jewlery', 'laptop', 'blueprint'],
   ['jewlery', 'laptop', 'laptop'],
 ];
 const INDUSTRIAL_BY_TIER = [

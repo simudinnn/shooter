@@ -23,8 +23,8 @@ export function blueprintUnlockId(key) {
   return (BLUEPRINT_SUPPLIES[key]?.kind ?? 'weapon') + ':' + key;
 }
 
-const weaponKeys = [...new Set([...Object.keys(DISPLAY_ONLY_GUNS), ...Object.keys(BLUEPRINT_SUPPLIES), ...economy.shop
-  .filter(offer => offer.item.kind === 'weapon' && offer.level > 1)
+const blueprintKeys = [...new Set([...Object.keys(DISPLAY_ONLY_GUNS), ...Object.keys(BLUEPRINT_SUPPLIES), ...economy.shop
+  .filter(offer => offer.item.kind === 'weapon' && blueprintOnlyWeapon(offer.item.key))
   .map(offer => offer.item.key)])];
 
 export function isBlueprint(item) {
@@ -33,8 +33,8 @@ export function isBlueprint(item) {
 
 export function resolveBlueprint(item, studied = []) {
   if (!isBlueprint(item)) return item;
-  const blueprintWeapon = weaponKeys.includes(item.blueprintWeapon)
-    ? item.blueprintWeapon : weaponKeys[Math.floor(Math.random() * weaponKeys.length)];
+  const blueprintWeapon = blueprintKeys.includes(item.blueprintWeapon) || item.blueprintWeapon === 'revolver'
+    ? item.blueprintWeapon : blueprintKeys[Math.floor(Math.random() * blueprintKeys.length)];
   const key = item.key === 'blueprint_old' || studied.includes(blueprintUnlockId(blueprintWeapon))
     ? 'blueprint_old' : 'blueprint';
   return { ...item, key, blueprintWeapon };
