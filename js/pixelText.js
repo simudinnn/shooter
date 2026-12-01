@@ -274,8 +274,7 @@ export function setElementPixelText(el, text, scale = PIXEL_TEXT_SCALE, options 
   el.style.color = 'transparent';
   el.style.fontSize = '0';
   el.style.lineHeight = '0';
-  if (!text) return;
-  el.appendChild(createPixelTextImg(text, scale, options));
+  if (text) el.appendChild(createPixelTextImg(text, scale, options));
   renderedLabels.set(el, { text, scale, fillColor: options.fillColor, atlas, node: el.firstChild });
 }
 

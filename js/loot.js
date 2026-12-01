@@ -1,6 +1,6 @@
 import { SPECIAL_AMMO_BOXES } from './ammo.js';
 import { isBlueprint, resolveBlueprint, DISPLAY_ONLY_GUNS, BLUEPRINT_SUPPLIES } from './blueprints.js';
-import { isPack, isTieredItem, packTier, rollPackTier } from './containers.js';
+import { isPack, isTieredItem, packTier, rollPackTier, AMMO_BOX_AMOUNTS } from './containers.js';
 import { content, contentKey, customWeapons } from './customContent.js';
 import { WEAPONS, MELEE_WEAPONS } from './player.js';
 import { weaponItemSpritePath } from './sprites.js';
@@ -433,7 +433,8 @@ export function getItemDescription(item) {
       shotgun_dragonbreath: 'Ignites enemies for 2 seconds.',
       sniper_explosive: 'Explodes on impact with an enemy.',
     };
-    return effects[normalized.ammoType] ?? 'Used to reload compatible weapons.';
+    const effect = effects[normalized.ammoType];
+    return 'Used to reload compatible weapons.' + (effect ? ' ' + effect : '');
   }
   if (item.kind === 'bandage' || item.kind === 'consumable') {
     const normalized = normalizeConsumableItem(item);
@@ -451,11 +452,12 @@ export function getItemDescription(item) {
     return getThrowableDescription(normalized.key);
   }
   if (item.kind === 'material') {
-    const tools={mine:'Place on clear ground. Explodes when stepped on after arming.',barbed_wire:'Place on the ground. Slows moving characters and damages them as they cross.',gas_bottle:'Place on the ground. Explodes when shot.',radar:'Carry to detect packs inside chests within 30 metres.',generator:'Portable generator. Its purpose is not assigned yet.',keycard:'Tier '+packTier(item)+' keycard. Use, then click a locked door of this tier or lower. Consumed on unlocking.',key:'Use, then click a locked wooden door. Consumed on unlocking.',laptop:'Valuable electronics to sell to the trader.',phone:'Valuable electronics to sell to the trader.'};
+    const tools={mine:'Place on clear ground. Explodes when stepped on after arming.',barbed_wire:'Place on the ground. Slows and damages anyone crossing it. Wears out with use or can be destroyed with melee hits.',gas_bottle:'Place on the ground. Explodes when shot.',radar:'Carry to detect packs inside chests within 30 metres.',generator:'Portable generator. Its purpose is not assigned yet.',keycard:'Tier '+packTier(item)+' keycard. Use, then click a locked door of this tier or lower. Consumed on unlocking.',key:'Use, then click a locked wooden door. Consumed on unlocking.',laptop:'Valuable electronics to sell to the trader.',phone:'Valuable electronics to sell to the trader.'};
     if(tools[item.key])return tools[item.key];
     if (isPack(item)) return 'Tier '+packTier(item)+' sealed pack. Open for random loot or sell. Rare weapons and blueprints are not guaranteed.';
     const specialAmmo = SPECIAL_AMMO_BOXES[item.key];
     if (specialAmmo) return 'Open for ' + specialAmmo.amount + ' rounds. ' + getItemDescription({ kind: 'ammo', ammoType: specialAmmo.type });
+    if (AMMO_BOX_AMOUNTS[item.key]) return 'Open for ' + AMMO_BOX_AMOUNTS[item.key] + ' rounds.';
     if (item.key.endsWith('_box')) return 'Sealed ammunition box. Open for ammunition.';
     if (item.key === 'blueprint') return 'Study at base to permanently unlock this item in the shop.';
     if (item.key === 'blueprint_old') return 'Already studied blueprint. Valuable to traders.';

@@ -2599,7 +2599,7 @@ body.game-active.mobile-ui .inv-combine-btn {
   flex-direction: column;
   overflow: auto;
   font: 14px/1.45 system-ui, sans-serif;
-  background: radial-gradient(ellipse at 90% 8%, #343229, transparent 60%), #151817;
+  background: radial-gradient(ellipse at 90% 8%, #191813, transparent 60%), #090b0a;
 }
 
 .raid-base-top,
@@ -2801,8 +2801,8 @@ body.mobile-ui #raid-extract-hud {
   color: #efe5d3;
   border: 0;
   background:
-    repeating-linear-gradient(90deg, #b6a66a12 0 1px, transparent 1px 24px),
-    repeating-linear-gradient(0deg, #b6a66a12 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, #b6a66a0d 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(0deg, #b6a66a0d 0 1px, transparent 1px 24px),
     linear-gradient(145deg, #302b23, #1b221e 75%);
   box-shadow: inset 0 3px var(--raid-result-accent), 0 16px 48px #000a;
 }
@@ -4504,7 +4504,7 @@ body {
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  background: linear-gradient(135deg, #2a2e25, #1d211b);
+  background: linear-gradient(135deg, #181b15, #10130f);
   box-shadow: inset 0 1px #ffffff14, 0 2px #0005;
 }
 #raid-base #raid-challenges article :is(h3, p) { margin: 0; }
@@ -5083,13 +5083,17 @@ body.mobile-ui #overlay #raid-base button.ui-slice-button:not(.raid-base-slot) >
 
 :root {
   --raid-card-background:
-    repeating-linear-gradient(0deg, #b6a66a12 0 1px, transparent 1px 24px),
-    repeating-linear-gradient(90deg, #b6a66a12 0 1px, transparent 1px 24px),
-    radial-gradient(ellipse at 50% 70%, #53412c, #222823 62%, #181e1c);
+    repeating-linear-gradient(0deg, #b6a66a0d 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, #b6a66a0d 0 1px, transparent 1px 24px),
+    radial-gradient(ellipse at 50% 70%, #2b2218, #121713 62%, #0d110f);
 }
 
 #raid-base :is(.raid-base-mission, .raid-base-section) {
   background: var(--raid-card-background) !important;
+}
+body.mobile-ui #raid-base .raid-base-workspace > :is(.raid-base-overview, [data-base-panel="shop"], [data-base-panel="craft"]) {
+  max-width: 96%;
+  margin-inline: auto;
 }
 #overlay #raid-base .raid-base-top {
   min-height: 0;
@@ -5270,7 +5274,6 @@ body.mobile-ui #overlay #raid-base .raid-base-top :is(nav button, #raid-settings
   }
   body:not(.mobile-ui) #raid-base .raid-base-workspace > [data-base-panel="shop"] {
     min-height: 100%;
-    max-width: none;
     width: 100%;
     box-sizing: border-box;
   }
@@ -5305,8 +5308,11 @@ body.mobile-ui #overlay #raid-base .raid-base-top :is(nav button, #raid-settings
   scale: 1.2;
 }
 @media (min-width: 900px) and (orientation: landscape) {
+  body:not(.mobile-ui) #raid-base .raid-base-workspace > :is(.raid-base-overview:not(.hidden), [data-base-panel="shop"], [data-base-panel="craft"]) {
+    max-width: min(94%, 200dvh);
+    margin-inline: auto;
+  }
   body:not(.mobile-ui) #raid-base .raid-base-workspace > .raid-base-overview:not(.hidden) {
-    max-width: min(100%, 230dvh);
     grid-template-rows: fit-content(100%);
     align-content: safe center;
     align-items: stretch;
@@ -5331,7 +5337,7 @@ body:not(.mobile-ui) #raid-base #raid-xp-label .inv-pixel-text-img {
   zoom: 1;
 }
 body:not(.mobile-ui) #overlay #raid-base .raid-stash-tools :is(#raid-transfer-all, #raid-stash-sort).ui-slice-button > .inv-pixel-text-img {
-  scale: 1.12;
+  scale: 1.22;
 }
 body:not(.mobile-ui) :is(dialog, .inv-context-menu, .menu-frame, #raid-base-upgrade)
   button:is(.ui-slice-button, .inv-context-btn):not(.raid-base-slot, .inv-slot-sprite) > .inv-pixel-text-img {
@@ -5441,7 +5447,7 @@ body:not(.mobile-ui) #raid-base #raid-base-upgrade .raid-upgrade-item > img {
   width: 100%;
   height: auto;
   aspect-ratio: 1;
-  padding: 7px;
+  padding: 10%;
 }
 body:not(.mobile-ui) #raid-base #raid-base-upgrade #raid-upgrade-cost > img {
   width: 54px;
@@ -5636,7 +5642,7 @@ body.mobile-ui #raid-base #raid-base-upgrade #raid-upgrade-preview:has(.raid-upg
 body.mobile-ui #raid-base #raid-base-upgrade .raid-upgrade-item > img {
   width: 40px;
   height: 40px;
-  padding: 3px;
+  padding: 4px;
 }
 body.mobile-ui #overlay #raid-base #raid-base-upgrade form > button.ui-slice-button {
   --ui-btn-border: 4px;

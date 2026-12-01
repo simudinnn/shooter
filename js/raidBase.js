@@ -8,7 +8,7 @@ import { isContainer, isPack, isTieredItem, packTier, openContainer } from './co
 import { cashTotal, changeCash, migrateCash } from './cash.js';
 import { storageLayout, applyStorageLayout, itemWidth, itemSize, canEquipHand, styleItemSlot } from './itemFootprint.js';
 import economy from './economy-data.js';
-import { Player, WEAPONS } from './player.js';
+import { Player, WEAPONS, splitOversizedStacks } from './player.js';
 import { capturePlayerState } from './saveGame.js';
 import { getItemDescription, getItemDisplayName, getItemIconSrc, itemTextRarity, ITEM_TEXT_COLORS } from './loot.js';
 import { INV_LOCK_SRC } from './inventory.js';
@@ -40,7 +40,7 @@ const CATALOG_CATEGORIES = [
   ['Equipment', ['equipment']],
   ['Guns', ['weapon']],
   ['Melee', ['melee']],
-  ['Throwables', ['throwable']],
+  ['Throwables & traps', ['throwable']],
   ['Ammo boxes', ['ammo'] ],
   ['Consumables', ['consumable', 'bandage']],
   ['Supplies & valuables', ['material']],
@@ -50,10 +50,11 @@ const shopUnlockId = item => item.kind + ':' + item.key;
 const shopOfferUnlocked = (profile, offer) => (!offer.requiresTier || baseTier(profile, 'shop') >= offer.shopTier)
   && ((profile.shopBlueprints ?? []).includes(shopUnlockId(offer.item))
   || (!offer.blueprintOnly && baseTier(profile, 'shop') >= offer.shopTier));
-const advancedGear = new Set(['hunting_vest', 'police_vest', 'military_vest', 'backpack2', 'backpack3', 'upgrade_kit', 'grenade']);
+const TIER_TWO_SHOP = new Set(['backpack2', 'sewing_kit', 'hunting_vest', 'shovel', 'knife', 'nailed_bat', 'axe', 'famas', 'armor_plate', 'bandage', 'molotov']);
 
 function catalogCategory(item) {
   if (item.key === 'machete') return 2;
+  if (item.key === 'mine' || item.key === 'barbed_wire') return 3;
   if(item.kind==='material'&&(item.key.endsWith('_box') || SPECIAL_AMMO_BOXES[item.key]))return 4;
   return CATALOG_CATEGORIES.findIndex(([, kinds]) => kinds.includes(item.kind));
 }
@@ -151,8 +152,8 @@ export function loseRaidProfile(profile) {
   return { ...profile, deployed: false, losses: profile.losses + 1 };
 }
 
-const STARTER_SHOP = new Set(['pistol_box', 'bandage', 'apple', 'crowbar', 'wooden_bat', 'glock']);
-const ADVANCED_SHOP = new Set(['shotgun_box', 'sniper_box', 'vaccine', 'molotov', 'fire_axe']);
+const STARTER_SHOP = new Set(['pistol_box', 'apple', 'crowbar', 'wooden_bat', 'glock']);
+const ADVANCED_SHOP = new Set(['shotgun_box', 'sniper_box', 'vaccine', 'fire_axe', 'police_vest', 'military_vest', 'backpack3', 'upgrade_kit', 'mine', 'grenade', 'medkit', 'repair_kit', 'machete']);
 
 const SHOP_PRICE_OVERRIDES = {
   knife: 130, crowbar: 80, wooden_bat: 50,
@@ -168,7 +169,8 @@ const SHOP = [...economy.shop, { item: { kind: 'material', key: 'mine', amount: 
   return {
     ...offer,
     price: SHOP_PRICE_OVERRIDES[offer.item.key] ?? Math.round(offer.price * (['repair_kit', 'sewing_kit'].includes(offer.item.key) ? 1.65 : 1.15) / 10) * 10,
-    shopTier: STARTER_SHOP.has(offer.item.key) ? 1 : (ADVANCED_SHOP.has(offer.item.key) || advancedGear.has(offer.item.key)) ? 3 : 2,
+    shopTier: STARTER_SHOP.has(offer.item.key) ? 1 : ADVANCED_SHOP.has(offer.item.key) ? 3 : 2,
+    requiresTier: TIER_TWO_SHOP.has(offer.item.key) || ADVANCED_SHOP.has(offer.item.key),
     blueprintOnly: !!BLUEPRINT_SUPPLIES[offer.item.key] || (weapon && blueprintOnlyWeapon(offer.item.key)),
     item: weapon ? { ...offer.item, ammo: WEAPONS[offer.item.key]?.magSize ?? 0 } : offer.item,
   };
@@ -239,8 +241,8 @@ export function normalizeRaidProfile(profile) {
     normalized.stashStackVersion = 1;
   }
   const retained=item=>item?.kind === 'weapon' && item.key === 'machete' ? { ...item, kind: 'melee' } : item?.kind==='material'&&REMOVED_MATERIAL_KEYS.includes(item.key)?null:resolveBlueprint(item, normalized.shopBlueprints);
-  normalized.stash=(normalized.stash??[]).map(retained);
-  if(normalized.kit){normalized.kit={...normalized.kit};for(const key of ['itemSlots','handSlots'])if(normalized.kit[key])normalized.kit[key]=normalized.kit[key].map(retained);}
+  normalized.stash = splitOversizedStacks((normalized.stash ?? []).map(retained));
+  if(normalized.kit){normalized.kit={...normalized.kit};for(const key of ['itemSlots','handSlots'])if(normalized.kit[key])normalized.kit[key]=key==='itemSlots'?splitOversizedStacks(normalized.kit[key].map(retained)):normalized.kit[key].map(retained);}
   return migrateCash(normalized);
 }
 
@@ -755,7 +757,7 @@ export class RaidBase {
     this.statusAnimation.onfinish = () => this.pixelLabel(notice, '');
   }
 
-  transact(change, reportError = (message) => this.setStatus(message), slotsOnly = false) {
+  transact(change, reportError = (message) => this.setStatus(message), update = false) {
     this.refreshChallenges();
     const next = structuredClone(this.profile);
     const player = new Player();
@@ -789,10 +791,13 @@ export class RaidBase {
     }
     const scrollTop = this.workspace.scrollTop;
     this.workspace.scrollTo({ top: scrollTop, behavior: 'instant' });
-    if (slotsOnly) {
+    if (update === true) {
       this.profile = next;
       this.closeSelection();
       this.renderStash();
+    } else if (update === 'shop') {
+      this.profile = next;
+      this.pixelLabel(this.root.querySelector('#raid-cash'), next.cash.toLocaleString());
     } else this.show(next);
     this.workspace.scrollTo({ top: scrollTop, behavior: 'instant' });
     return true;
@@ -996,7 +1001,7 @@ export class RaidBase {
           slots(from)[from.index] = merged.remainder;
           return;
         }
-        if (item.kind === displaced.kind && ['ammo', 'material', 'consumable'].includes(item.kind)
+        if (item.kind === displaced.kind && ['ammo', 'material', 'consumable', 'throwable'].includes(item.kind)
           && item.key === displaced.key && item.ammoType === displaced.ammoType) return 'That stack is full.';
       }
       const write = ({ source, key, index }, entry) => {
@@ -1155,7 +1160,8 @@ export class RaidBase {
       horizontalFrame(loadout) + horizontalFrame(loadout.parentElement),
       horizontalFrame(stash) + horizontalFrame(stash.parentElement),
     );
-    const maxCardWidth = sideBySide ? (availableWidth - cardGap) / 2 : availableWidth;
+    const widthBudget = availableWidth * (mobile ? 0.96 : 0.94);
+    const maxCardWidth = sideBySide ? (widthBudget - cardGap) / 2 : widthBudget;
     const headerHeight = cardHeader(loadout);
     const stashHeaderHeight = cardHeader(stash);
     let availableHeight = container.clientHeight - frame(container, 'paddingTop', 'paddingBottom');
@@ -1173,7 +1179,7 @@ export class RaidBase {
     const cell = Math.max(1, Math.floor(Math.min(
       mobile ? 56 * (review ? 0.88 : 1) : Infinity,
       (maxCardWidth - cardFrame - (STASH_COLUMNS - 1) * gap) / STASH_COLUMNS,
-      (gridBudget * (!review && !mobile ? 0.9 : 1) - (stashRows - 1) * gap - 2) / stashRows,
+      (gridBudget * (!review && !mobile ? 0.84 : 1) - (stashRows - 1) * gap - 2) / stashRows,
     )));
     const gridHeight = stashRows * cell + (stashRows - 1) * gap;
     const kitCell = (gridHeight - 4 * gap) / 5;
@@ -1686,11 +1692,6 @@ export class RaidBase {
         const description = document.createElement('p');
         description.textContent = getItemDescription(offer.item);
         detail.append(description);
-        if (!unlocked) {
-          const locked = document.createElement('p');
-          locked.textContent = 'Requires ' + requirements.join(' and ') + '.';
-          detail.append(locked);
-        }
         const cost = document.createElement('div');
         cost.className = 'raid-shop-price';
         const cash = document.createElement('img');
@@ -1701,7 +1702,7 @@ export class RaidBase {
         cost.append(amount, cash);
         detail.append(cost);
         this.inspect(offer.item, [['BUY',
-        () => {
+        (event) => {
           if (!this.transact((next, player) => {
             if (temporary) {
               if (Date.now() >= rotation.endsAt || featuredShopWindow().endsAt !== rotation.endsAt) return 'This offer has expired.';
@@ -1710,8 +1711,10 @@ export class RaidBase {
             if (next.cash < offer.price) return 'Not enough cash.';
             if (!storeInStash(next, player, [offer.item])) return 'Stash is full.';
             next.cash -= offer.price;
-          })) return;
+          }, undefined, 'shop')) return;
+          event.currentTarget.disabled = this.profile.cash < offer.price;
           this.playUi('buy');
+          this.setStatus(`+${offer.item.amount ?? 1} ${getItemDisplayName({ ...offer.item, amount: 1 })}`);
           if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this.root.querySelector('.raid-base-balance').animate(
               [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', color: '#f5ce86' }, { transform: 'scale(1)' }],
@@ -1960,7 +1963,10 @@ export class RaidBase {
       icon.alt = '';
       button.append(icon);
     }
-    if (label === 'BUY') button.dataset.uiCue = 'manual';
+    if (label === 'BUY') {
+      button.dataset.uiCue = 'manual';
+      button.style.touchAction = 'manipulation';
+    }
     button.disabled = disabled;
     button.addEventListener('click', (event) => {
       if (!button.disabled) action?.(event);

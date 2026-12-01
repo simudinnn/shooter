@@ -153,6 +153,11 @@ const CORE_ASSETS = {
   ...DEAD_ENEMY_ASSET_PATHS,
   ...WORLD_ASSET_PATHS,
   ...BUILDING_ASSET_PATHS,
+  placed_barbed_wire: 'assets/buildings/misc/barbed_wire.png',
+  small_grenade: 'assets/items/small/grenade.png',
+  small_flare: 'assets/items/small/flare.png',
+  small_molotov: 'assets/items/small/molotov.png',
+  small_mine: 'assets/items/small/mine.png',
   grenade: 'assets/items/weapons/grenade.png',
   flare: 'assets/items/weapons/flare.png',
   molotov: 'assets/items/weapons/molotov.png',
@@ -1485,7 +1490,7 @@ export class SpriteBank {
    * World pickup — 16×16 icon → resPx×resPx bitmap (nearest-neighbor), then integer-upscaled
    * to displayPx so on-screen pixels stay chunky (e.g. 10→20 = 2× block size).
    */
-  drawGroundItem(ctx, spriteName, sx, sy, displayPx = 20, bobY = 0, resPx = 10) {
+  drawGroundItem(ctx, spriteName, sx, sy, displayPx = 20, bobY = 0, resPx = 10, angle = 0) {
     const bitmap = this._getGroundItemBitmap(spriteName, resPx);
     if (!bitmap) return;
     const dw = displayPx;
@@ -1493,7 +1498,18 @@ export class SpriteBank {
     const drawX = sx - dw * 0.5;
     const drawY = (sy - dh + bobY);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.getBakedShadeBitmap(ctx, bitmap), drawX, drawY, dw * bitmap.width / resPx, dh * bitmap.height / resPx);
+    const image = this.getBakedShadeBitmap(ctx, bitmap);
+    const width = dw * bitmap.width / resPx;
+    const height = dh * bitmap.height / resPx;
+    if (angle) {
+      ctx.save();
+      ctx.translate(sx, drawY + dh / 2);
+      ctx.rotate(angle);
+      ctx.drawImage(image, -dw / 2, -dh / 2, width, height);
+      ctx.restore();
+    } else {
+      ctx.drawImage(image, drawX, drawY, width, height);
+    }
   }
 
   drawGroundItemLabel(ctx, label, sx, sy, bobY = 0, itemDisplayPx = 20) {

@@ -1,5 +1,5 @@
 import economy from './economy-data.js';
-import { MATERIAL_STACK_MAX, getMaterialDisplayName } from './materials.js';
+import { materialStackMax, getMaterialDisplayName } from './materials.js';
 import { getItemDisplayName } from './loot.js';
 import { AMMO_STACK_MAX } from './ammo.js';
 import { CONSUMABLE_STACK_MAX, normalizeConsumableItem } from './consumables.js';
@@ -52,12 +52,12 @@ function materialRoom(player, key, amount) {
     if (!player.isItemSlotUnlocked(i)) continue;
     const slot = player.itemSlots[i];
     if (slot?.kind === 'material' && slot.key === key) {
-      left -= Math.max(0, MATERIAL_STACK_MAX - (slot.amount ?? 1));
+      left -= Math.max(0, materialStackMax(slot) - (slot.amount ?? 1));
     }
   }
   for (let i = 0; i < player.itemSlots.length && left > 0; i++) {
     if (!player.isItemSlotUnlocked(i)) continue;
-    if (player.itemSlots[i] == null) left -= MATERIAL_STACK_MAX;
+    if (player.itemSlots[i] == null) left -= materialStackMax({ key });
   }
   return left <= 0;
 }
@@ -149,7 +149,7 @@ export function applyRecycleYields(player, yields) {
   for (const entry of yields) {
     let remaining = entry.amount - player.addMaterialToInventory(entry.key, entry.amount);
     while (remaining > 0) {
-      const amount = Math.min(remaining, MATERIAL_STACK_MAX);
+      const amount = Math.min(remaining, materialStackMax(entry));
       overflow.push({ kind: 'material', key: entry.key, amount });
       remaining -= amount;
     }

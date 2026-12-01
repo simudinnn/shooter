@@ -6,7 +6,7 @@ import { customWeapons } from './customContent.js';
 import { PLAYER_RADIUS, BULLET_RADIUS } from './world.js';
 import { getSheetPlayDuration, gunAimTransform, gunPivotHoldOffset, getIncrementalReloadSpec, getIncrementalReloadFrame, getReloadAnimFrame, REVOLVER_RELOAD_CASING_EJECT_FRAME, spriteFeetOffset, CHAR_NATIVE_PX, CHARACTER_SIZE_RATIO } from './sprites.js';
 import { AMMO_STACK_MAX, ammoFamily, getWeaponAmmoType, BANDAGE_STACK_MAX } from './ammo.js';
-import { MATERIAL_STACK_MAX, materialStackMax, mergeMaterialStacks, normalizeMaterialItem } from './materials.js';
+import { materialStackMax, mergeMaterialStacks, normalizeMaterialItem } from './materials.js';
 import {
   CONSUMABLE_STACK_MAX,
   getConsumableHealAmount,
@@ -14,7 +14,7 @@ import {
   normalizeConsumableItem,
 } from './consumables.js';
 import { BACKPACK_CAPACITY, EQUIPMENT_SLOTS, VEST_RESISTANCE, equipmentSlotFor, isEquipmentItem, itemDurability, normalizeEquipmentItem } from './equipment.js';
-import { normalizeThrowableItem } from './throwables.js';
+import { normalizeThrowableItem, THROWABLE_STACK_MAX } from './throwables.js';
 
 export const GUN_HOLD_OFFSET = 1.1 * CHARACTER_SIZE_RATIO;
 /** Extra distance from gun hold point to barrel tip (world units). */
@@ -35,6 +35,28 @@ export const PLAYER_SPRITE_SCALE = 1.58;
 const SCREEN_PPU = 5.5;
 
 export const ITEM_STORAGE_SIZE = 25;
+
+export function splitOversizedStacks(slots) {
+  const result = slots.slice();
+  const free = [];
+  for (let index = 0; index < result.length; index++) if (!result[index]) free.push(index);
+  let nextFree = 0;
+  for (let index = 0; index < slots.length; index++) {
+    const item = slots[index];
+    if (!item || !(item.amount > 1)) continue;
+    const limit = item.kind === 'material' ? materialStackMax(item)
+      : item.kind === 'ammo' ? AMMO_STACK_MAX
+      : item.kind === 'throwable' ? THROWABLE_STACK_MAX
+      : item.kind === 'consumable' || item.kind === 'bandage' ? CONSUMABLE_STACK_MAX : item.amount;
+    if (item.amount <= limit) continue;
+    result[index] = { ...item, amount: limit };
+    const { storageCell, ...entry } = item;
+    for (let left = item.amount - limit; left > 0; left -= limit) {
+      result[free[nextFree++] ?? result.length] = { ...entry, amount: Math.min(left, limit) };
+    }
+  }
+  return result;
+}
 export const UNLOCKED_ITEM_SLOTS = 10;
 export const EQUIPMENT_SLOT_COUNT = EQUIPMENT_SLOTS.length;
 export const HAND_SLOT_COUNT = 2;
@@ -381,7 +403,7 @@ export class Player {
     this.armor = data.armor ?? 0;
     this.adrenaline = null;
     this.alive = data.alive !== false;
-    this.itemSlots = data.itemSlots.map((s) => (s && !(s.kind==='material'&&REMOVED_MATERIAL_KEYS.includes(s.key)) ? { ...s } : null));
+    this.itemSlots = splitOversizedStacks(data.itemSlots.map((s) => (s && !(s.kind==='material'&&REMOVED_MATERIAL_KEYS.includes(s.key)) ? { ...s } : null)));
     this.equipmentSlots = Array(EQUIPMENT_SLOT_COUNT).fill(null);
     for (const saved of data.equipmentSlots ?? []) {
       if (!saved) continue;
@@ -1069,10 +1091,22 @@ export class Player {
     if (item.kind === 'throwable') {
       const normalized = normalizeThrowableItem(item);
       if (!normalized) return { ok: false, remainder: item };
-      const idx = this.findStorageSlot();
-      if (idx < 0) return { ok: false, remainder: item };
-      this.itemSlots[idx] = { ...normalized };
-      return { ok: true, remainder: null };
+      let remaining = normalized.amount;
+      for (let index = 0; index < this.itemSlots.length && remaining > 0; index++) {
+        const slot = this.itemSlots[index];
+        if (!this.isItemSlotUnlocked(index) || slot?.kind !== 'throwable' || slot.key !== normalized.key) continue;
+        const add = Math.min(remaining, Math.max(0, THROWABLE_STACK_MAX - (slot.amount ?? 1)));
+        slot.amount = (slot.amount ?? 1) + add;
+        remaining -= add;
+      }
+      while (remaining > 0) {
+        const index = this.findStorageSlot();
+        if (index < 0) break;
+        const amount = Math.min(remaining, THROWABLE_STACK_MAX);
+        this.itemSlots[index] = { ...normalized, amount };
+        remaining -= amount;
+      }
+      return { ok: remaining < normalized.amount, remainder: remaining ? { ...normalized, amount: remaining } : null };
     }
     if (item.kind === 'material') {
       const normalized = normalizeMaterialItem(resolveBlueprint(item, this.shopBlueprints));

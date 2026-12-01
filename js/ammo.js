@@ -1,7 +1,7 @@
 /** Typed ammo items, weapon mapping, and stack helpers. */
 import { customWeapons } from './customContent.js';
 
-export const AMMO_STACK_MAX = 9999;
+export const AMMO_STACK_MAX = 999;
 
 export const AMMO_TYPES = {
   pistol: { name: 'Pistol ammo', sprite: 'pistol_ammo' },
@@ -62,7 +62,7 @@ export function normalizeAmmoItem(item) {
   return {
     kind: 'ammo',
     ammoType,
-    amount: Math.min(AMMO_STACK_MAX, Math.max(1, Math.floor(item.amount ?? 15))),
+    amount: Math.max(1, Math.floor(item.amount ?? 15)),
   };
 }
 

@@ -7,7 +7,8 @@ export const packTier=item=>Math.max(1,Math.min(3,Math.floor(item?.tier??1)));
 export function rollPackTier(){const roll=Math.random();return roll<0.7?1:roll<0.95?2:3;}
 const pick=values=>values[Math.floor(Math.random()*values.length)];
 const material = (key, amount = 1) => ({ kind: 'material', key, amount });
-const MILITARY_AMMO = ['pistol_box', 'rifle_box', 'shotgun_box', 'sniper_box'];
+export const AMMO_BOX_AMOUNTS = { pistol_box: 48, rifle_box: 60, shotgun_box: 24, sniper_box: 20 };
+const MILITARY_AMMO = Object.keys(AMMO_BOX_AMOUNTS);
 const EQUIPMENT_BY_TIER = [
   ['backpack_1', 'vest', 'hunting_vest'],
   ['backpack2', 'hunting_vest', 'police_vest'],
@@ -30,7 +31,7 @@ export function containerLoot(item) {
     const special = SPECIAL_AMMO_BOXES[item.key];
     if (special) return [{ kind: 'ammo', ammoType: special.type, amount: special.amount }];
     const ammoType = item.key.replace('_box', '');
-    return [{ kind: 'ammo', ammoType, amount: { pistol: 48, rifle: 60, shotgun: 24, sniper: 20 }[ammoType] }];
+    return [{ kind: 'ammo', ammoType, amount: AMMO_BOX_AMOUNTS[item.key] }];
   }
 
   const tier = packTier(item);

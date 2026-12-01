@@ -65,7 +65,7 @@ import {
 const npcCollisionZ = (npc) => npc.z + (npc.getMoveCollider().zOff ?? 0);
 
 const SHADOW_MODE = new URLSearchParams(location.search).get('shadows');
-const shadowsEnabled = () => { try { return localStorage.getItem('raid-shadows') !== 'off'; } catch { return true; } };
+
 const DYNAMIC_SHADOWS = SHADOW_MODE === 'dynamic';
 const BAKED_SHADOWS = !DYNAMIC_SHADOWS && SHADOW_MODE !== '0';
 
@@ -173,7 +173,9 @@ class Game {
     const vw = window.visualViewport?.width ?? window.innerWidth;
     const vh = window.visualViewport?.height ?? window.innerHeight;
     const logicalScale = Math.max(vw / INTERNAL_W, vh / INTERNAL_H);
-    this.renderScale = Math.min(4, Math.max(RENDER_SCALE, logicalScale * (window.devicePixelRatio || 1)));
+    // Scale the scene to the viewport in CSS instead of rendering a larger backing buffer.
+    const maxRenderScale = this.mobile ? 1.5 : RENDER_SCALE;
+    this.renderScale = Math.min(maxRenderScale, Math.max(1, logicalScale * (window.devicePixelRatio || 1)));
     const bufW = Math.ceil(INTERNAL_W * this.renderScale);
     const bufH = Math.ceil(INTERNAL_H * this.renderScale);
     if (this.canvas.width !== bufW) this.canvas.width = bufW;
@@ -1565,6 +1567,7 @@ class Game {
     this._hideLoadingScreen();
     this.lastTime = performance.now();
 
+    this._nextHudUpdate = 0;
     this._loop(this.lastTime);
   }
 
@@ -2101,7 +2104,8 @@ class Game {
       this.heldThrowable={index,key};this.items?.setPickupMsg('Choose clear ground within two tiles.');return;
     }
     this.player.itemSlots[index]=(item.amount??1)>1?{...item,amount:item.amount-1}:null;
-    this.placedTools.push({key,x:target.x,z:target.z,cooldowns:new WeakMap(), armedAt: performance.now() / 1000 + 0.75});
+    this.placedTools.push({key,x:target.x,z:target.z,cooldowns:new WeakMap(), armedAt: performance.now() / 1000 + 0.75,
+      ...(key === 'barbed_wire' ? { health: 60 } : {})});
     if(key==='barbed_wire'||key==='mine')this.player.raidStats.trapsPlaced=(this.player.raidStats.trapsPlaced??0)+1;
     this.audio?.inventoryPlace();
   }
@@ -2135,6 +2139,8 @@ class Game {
           if(!this.world.checkCollision(x,nz,actor.radius??0.4)){actor.x=x;actor.z+=nz-z;}
           if(time>=(wire.cooldowns.get(actor)??0)){
             wire.cooldowns.set(actor,time+0.4);
+            wire.health -= 4;
+            wire.done = wire.health <= 0;
             if(actor===this.player)this._damagePlayerFromThrowable(wire,TILE,4,time,()=>false);
             else this._damageRobot(actor,4,wire.x,wire.z);
           }
@@ -2801,7 +2807,23 @@ class Game {
         hitAny = true;
       }
     }
-    if (hitAny && this.player.isMeleeActive()) this.player.wearActiveHand(3);
+    if (this.player.isMeleeActive()) {
+      const z = entityFeetZ(this.player);
+      for (const wire of this.placedTools) {
+        if (wire.done || wire.key !== 'barbed_wire') continue;
+        const dx = wire.x - this.player.x;
+        const dz = wire.z - z;
+        if (Math.hypot(dx, dz) > range) continue;
+        const angle = Math.atan2(dx, dz) - aim;
+        if (Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle))) > halfArc) continue;
+        if (this.world.segmentBlocked(this.player.x, z, wire.x, wire.z, 0.16, false, null, { solidTrace: true })) continue;
+        wire.health -= dmg;
+        wire.done = wire.health <= 0;
+        if (!hitAny) this.audio.melee(this._soundOffset(wire, wire.z));
+        hitAny = true;
+      }
+      if (hitAny) this.player.wearActiveHand(3);
+    }
   }
 
   _onBulletHit(bullet,dt=1/60) {
@@ -3195,7 +3217,7 @@ class Game {
     }
 
     let ctx = this.ctx;
-    const drawShadows = shadowsEnabled();
+    const drawShadows = (this._shadowSetting ??= document.getElementById('raid-shadows-enabled'))?.checked ?? true;
     const drawTime = now / 1000;
     const nightFactor = this.dayNight?.getNightFactor() ?? 0;
     this._syncCamPixels();
@@ -3326,7 +3348,8 @@ class Game {
     for (const item of this.thrownItems ?? []) {
       if ((item.key === 'molotov' && item.flight <= 0) || !pointInWallLight(this._wallLight, item.x, item.z)) continue;
       const point = worldToScreen(item.x, item.z);
-      this.sprites.drawGroundItem(ctx, item.key, point.x, point.y, 18, -item.lift);
+      this.sprites.drawGroundItem(ctx, `small_${item.key}`, point.x, point.y, 18, -item.lift, 10,
+        item.flight > 0 ? item.age / 0.55 * Math.PI * 4 : 0);
     }
     const bakedShade = (x, z) => drawShadows && BAKED_SHADOWS && this.world.isInBakedShadow?.(x, z);
     const lit = (x, z) => pointInWallLight(this._wallLight, x, z);
@@ -3600,7 +3623,9 @@ class Game {
     for(const tool of this.placedTools??[]){
       if(tool.done||!inView(tool.x,tool.z,TILE)||!lit(tool.x,tool.z))continue;
       drawList.push({z:tool.key==='barbed_wire'?-Infinity:tool.z,sortBias:SORT_ENTITY,bakedShade:bakedShade(tool.x,tool.z),draw:()=>{
-        const point=this._worldToScreen(tool.x,tool.z);this.sprites.drawGroundItem(ctx,tool.key,point.x,point.y,tool.key==='barbed_wire'?28:22);
+        const point = this._worldToScreen(tool.x, tool.z);
+        const wire = tool.key === 'barbed_wire';
+        this.sprites.drawGroundItem(ctx, wire ? 'placed_barbed_wire' : tool.key, point.x, point.y, wire ? 28 : 22, 0, 20);
       }});
     }
     const dropDrawTime = performance.now() / 1000;
@@ -3746,7 +3771,9 @@ class Game {
       const accessItem=this.player.getHandSlotItem(this.player.activeHandSlot);
       if (this.heldThrowable || isAccessItem(accessItem)) {
         const point = this._entityToScreen(this.player.x, this.player.z);
-        this.sprites.drawGroundItem(ctx, this.heldThrowable?.key??accessItem.key, point.x + Math.sin(this.player.angle) * 12, point.y + 8, 18);
+        const key = this.heldThrowable?.key ?? accessItem.key;
+        const sprite = ['grenade', 'molotov', 'flare', 'mine'].includes(key) ? `small_${key}` : key;
+        this.sprites.drawGroundItem(ctx, sprite, point.x + Math.sin(this.player.angle) * 12, point.y + 8, 18);
       } else {
         this._drawWeaponSprite(ctx, this._getGunScreenPose(drawTime), gunClip);
       }
@@ -3917,18 +3944,32 @@ class Game {
     }
     if (edgeGrassDraws.length) {
       const layer = this._edgeGrassLayer ??= document.createElement('canvas');
-      if (layer.width !== ctx.canvas.width) layer.width = ctx.canvas.width;
-      if (layer.height !== ctx.canvas.height) layer.height = ctx.canvas.height;
-      const grass = layer.getContext('2d');
-      grass.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
-      grass.clearRect(0, 0, INTERNAL_W, INTERNAL_H);
-      grass.imageSmoothingEnabled = false;
-      for (const { image, x, y, width, height } of edgeGrassDraws) grass.drawImage(image, x, y, width, height);
-      grass.globalCompositeOperation = 'destination-out';
-      const player = this._entityToScreen(playerX, playerZ);
-      this.sprites.draw(grass, playerSheet, player.x, player.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
-      grass.globalCompositeOperation = 'source-over';
-      ctx.drawImage(layer, 0, 0, INTERNAL_W, INTERNAL_H);
+      const scale = this.renderScale;
+      let left = INTERNAL_W, top = INTERNAL_H, right = 0, bottom = 0;
+      for (const entry of edgeGrassDraws) {
+        left = Math.min(left, entry.x);
+        top = Math.min(top, entry.y);
+        right = Math.max(right, entry.x + entry.width);
+        bottom = Math.max(bottom, entry.y + entry.height);
+      }
+      const x = Math.max(0, Math.floor(left * scale));
+      const y = Math.max(0, Math.floor(top * scale));
+      const width = Math.min(ctx.canvas.width, Math.ceil(right * scale)) - x;
+      const height = Math.min(ctx.canvas.height, Math.ceil(bottom * scale)) - y;
+      if (width > 0 && height > 0) {
+        if (layer.width < width) layer.width = Math.ceil(width / 64) * 64;
+        if (layer.height < height) layer.height = Math.ceil(height / 64) * 64;
+        const grass = layer.getContext('2d');
+        grass.setTransform(scale, 0, 0, scale, -x, -y);
+        grass.clearRect(x / scale, y / scale, width / scale, height / scale);
+        grass.imageSmoothingEnabled = false;
+        for (const entry of edgeGrassDraws) grass.drawImage(entry.image, entry.x, entry.y, entry.width, entry.height);
+        grass.globalCompositeOperation = 'destination-out';
+        const player = this._entityToScreen(playerX, playerZ);
+        this.sprites.draw(grass, playerSheet, player.x, player.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
+        grass.globalCompositeOperation = 'source-over';
+        ctx.drawImage(layer, 0, 0, width, height, x / scale, y / scale, width / scale, height / scale);
+      }
     }
     if (roomPath) {
       const outside = new Path2D();
@@ -3963,14 +4004,13 @@ class Game {
       else ctx.fillRect(0, start, INTERNAL_W, size);
     }
 
-    brightParticles.sort((a, b) => a.z - b.z);
-    ctx.save();
-    if (lightPath) ctx.clip(lightPath);
-    for (const { p } of brightParticles) {
-      this._drawParticle(ctx, p);
+    if (brightParticles.length) {
+      brightParticles.sort((a, b) => a.z - b.z);
+      ctx.save();
+      if (lightPath) ctx.clip(lightPath);
+      for (const { p } of brightParticles) this._drawParticle(ctx, p);
+      ctx.restore();
     }
-
-    ctx.restore();
 
     const vignetteRadius = Math.hypot(this._visibleHalfWidth, this._visibleHalfHeight);
     if (vignetteRadius > 0) {
@@ -4309,7 +4349,10 @@ class Game {
     const renderStart = performance.now();
     this._draw(now);
     const renderEnd = performance.now();
-    this._updateHUD();
+    if (now >= (this._nextHudUpdate ?? 0)) {
+      this._updateHUD();
+      this._nextHudUpdate = now + 16;
+    }
     const perf = this._perf ??= { frames: 0, total: 0, peak: 0, npcPeak: 0, drawTotal: 0, cpuTotal: 0, updated: now };
     perf.drawTotal += renderEnd - renderStart;
     perf.cpuTotal += renderStart - updateStart + performance.now() - renderEnd;
@@ -4319,10 +4362,11 @@ class Game {
       perf.peak = Math.max(perf.peak, frameMs);
     }
     perf.npcPeak = Math.max(perf.npcPeak, this._npcFrameMs);
-    const perfElement=document.getElementById('raid-performance');
-    try{perfElement.style.display=localStorage.getItem('raid-debug')==='off'?'none':'';}catch{}
     if (now - perf.updated >= 500 && perf.total > 0) {
-      document.getElementById('raid-performance').textContent =
+      const perfElement = this._perfElement ??= document.getElementById('raid-performance');
+      const debugSetting = this._perfSetting ??= document.getElementById('raid-debug-enabled');
+      perfElement.style.display = debugSetting?.checked === false ? 'none' : '';
+      perfElement.textContent =
         `${Math.round(1000 * perf.frames / perf.total)} FPS · max ${perf.peak.toFixed(0)} ms\n`
         + `CPU ${(perf.cpuTotal / perf.frames).toFixed(1)} + draw ${(perf.drawTotal / perf.frames).toFixed(1)} ms avg\n`
         + `NPC max ${perf.npcPeak.toFixed(1)} ms · shadows ${DYNAMIC_SHADOWS ? 'dynamic' : BAKED_SHADOWS && this.world.raidMap ? 'baked' : 'contact'}`;

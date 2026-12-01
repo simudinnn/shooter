@@ -2,8 +2,14 @@ import { SPECIAL_AMMO_BOXES } from './ammo.js';
 import { customItems } from './customContent.js';
 export const BASIC_MATERIAL_KEYS = ['battery'];
 export const REMOVED_MATERIAL_KEYS = ["plastic","metal_scrap","fabric","cloth","glass_bottle","adhesive","chemicals","metal_sheet","rope","nails","plank","spring","tape","wires","matches"];
-export const MATERIAL_STACK_MAX = 50;
-export const materialStackMax = item => item?.key === 'cash' ? Number.MAX_SAFE_INTEGER : item?.key?.endsWith('_pack') ? 5 : MATERIAL_STACK_MAX;
+export const MATERIAL_STACK_MAX = 16;
+const SINGLE_STACK_MATERIALS = new Set(['electrical_trans', 'military_comp', 'radar', 'gas_bottle', 'key', 'keycard', 'generator']);
+export function materialStackMax(item) {
+  const key = item?.key;
+  if (key === 'cash') return Number.MAX_SAFE_INTEGER;
+  if (SINGLE_STACK_MATERIALS.has(key) || key?.endsWith('_pack')) return 1;
+  return MATERIAL_STACK_MAX;
+}
 
 export const MATERIAL_KEYS = [
   ...Object.keys(SPECIAL_AMMO_BOXES),

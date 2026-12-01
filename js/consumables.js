@@ -1,4 +1,4 @@
-export const CONSUMABLE_STACK_MAX = 10;
+export const CONSUMABLE_STACK_MAX = 16;
 
 export const CONSUMABLE_KEYS = ['bandage', 'apple', 'medkit', 'vaccine', 'armor_plate'];
 

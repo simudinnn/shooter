@@ -6,7 +6,7 @@ import { moveStacks } from './batchInventory.js';
 import { PLACEABLE_TOOLS } from './tools.js';
 import { isContainer, isPack, openContainer } from './containers.js';
 import { itemWidth, itemSize, canEquipHand, styleItemSlot, storageLayout, applyStorageLayout } from './itemFootprint.js';
-import { normalizeThrowableItem } from './throwables.js';
+import { normalizeThrowableItem, mergeThrowableStacks } from './throwables.js';
 import { WEAPONS, MELEE_WEAPONS, ITEM_STORAGE_SIZE, EQUIPMENT_SLOT_COUNT, HAND_SLOT_COUNT } from './player.js';
 import { weaponItemSpritePath } from './sprites.js';
 import { CHEST_SLOT_COUNT, getItemDisplayName, getItemDescription, getItemIconSrc, itemTextRarity, ITEM_TEXT_COLORS } from './loot.js';
@@ -1168,13 +1168,13 @@ export class InventoryUI {
 
   _stackAmountForSplit(item) {
     if (item?.kind === 'ammo') return item.amount ?? 0;
-    if (item?.kind === 'bandage' || item?.kind === 'consumable') return item.amount ?? 1;
+    if (item?.kind === 'bandage' || item?.kind === 'consumable' || item?.kind === 'throwable') return item.amount ?? 1;
     if (item?.kind === 'material') return item.amount ?? 1;
     return 0;
   }
 
   _canSplitStack(item) {
-    return (this._isStackableItem(item) || !!normalizeConsumableItem(item)) && this._stackAmountForSplit(item) > 1;
+    return (this._isStackableItem(item) || !!normalizeConsumableItem(item) || !!normalizeThrowableItem(item)) && this._stackAmountForSplit(item) > 1;
   }
 
   _findEmptySlot(slots, container, skipIndex) {
@@ -1208,7 +1208,7 @@ export class InventoryUI {
     } else if (item.kind === 'bandage') {
       slots[index] = { kind: 'bandage', amount: keep };
       slots[emptyIdx] = { kind: 'bandage', amount: splitOff };
-    } else if (item.kind === 'consumable') {
+    } else if (item.kind === 'consumable' || item.kind === 'throwable') {
       slots[index] = { ...item, amount: keep };
       slots[emptyIdx] = { ...item, amount: splitOff };
     } else if (item.kind === 'material') {
@@ -1652,6 +1652,11 @@ export class InventoryUI {
   }
 
   _mergeItemIntoSlot(player, index, item, displaced) {
+    const throwable = mergeThrowableStacks(item, displaced);
+    if (throwable) {
+      player.itemSlots[index] = throwable.merged;
+      return throwable.overflow;
+    }
     if (item?.kind === 'ammo' && displaced && ammoItemsMatch(item, displaced)) {
       const merged = mergeAmmoStacks(item, displaced);
       if (merged && !merged.overflow) {
@@ -1705,6 +1710,11 @@ export class InventoryUI {
       if (!this.chest) return null;
       const displaced = this.chest.slots[index];
       if(displaced)delete displaced.storageCell;
+      const throwable = mergeThrowableStacks(item, displaced);
+      if (throwable) {
+        this.chest.slots[index] = throwable.merged;
+        return throwable.overflow;
+      }
       if (item?.kind === 'ammo' && displaced && ammoItemsMatch(item, displaced)) {
         const merged = mergeAmmoStacks(item, displaced);
         if (merged && !merged.overflow) {
