@@ -1,4 +1,4 @@
-const CACHE = 'robot-ruins-v684';
+const CACHE = 'robot-ruins-v693';
 // Bundled game files, including content first requested during a raid.
 const OFFLINE_FILES = [
   "./index.html",
@@ -59,6 +59,7 @@ const OFFLINE_FILES = [
   "./assets/buildings/masks/crack2.png",
   "./assets/buildings/masks/crack3.png",
   "./assets/buildings/misc/barbed_wire.png",
+  "./assets/buildings/misc/gas_bottle.png",
   "./assets/buildings/misc/barrel_blue.png",
   "./assets/buildings/misc/barrel_green.png",
   "./assets/buildings/misc/barrel_red.png",
@@ -186,8 +187,12 @@ const OFFLINE_FILES = [
   "./assets/items/particles/particle_fire.png",
   "./assets/items/particles/particle_smoke.png",
   "./assets/items/particles/particle_spark.png",
+  "./assets/items/small/barbed_wire.png",
   "./assets/items/small/flare.png",
+  "./assets/items/small/gas_bottle.png",
   "./assets/items/small/grenade.png",
+  "./assets/items/small/key.png",
+  "./assets/items/small/keycard.png",
   "./assets/items/small/mine.png",
   "./assets/items/small/molotov.png",
   "./assets/items/tools/barbed_wire.png",

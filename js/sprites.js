@@ -153,11 +153,17 @@ const CORE_ASSETS = {
   ...DEAD_ENEMY_ASSET_PATHS,
   ...WORLD_ASSET_PATHS,
   ...BUILDING_ASSET_PATHS,
+  placed_gas_bottle: 'assets/buildings/misc/gas_bottle.png',
   placed_barbed_wire: 'assets/buildings/misc/barbed_wire.png',
   small_grenade: 'assets/items/small/grenade.png',
   small_flare: 'assets/items/small/flare.png',
   small_molotov: 'assets/items/small/molotov.png',
   small_mine: 'assets/items/small/mine.png',
+  filling_circle: 'assets/ui/filling_circle.png',
+  small_key: 'assets/items/small/key.png',
+  small_keycard: 'assets/items/small/keycard.png',
+  small_gas_bottle: 'assets/items/small/gas_bottle.png',
+  small_barbed_wire: 'assets/items/small/barbed_wire.png',
   grenade: 'assets/items/weapons/grenade.png',
   flare: 'assets/items/weapons/flare.png',
   molotov: 'assets/items/weapons/molotov.png',
@@ -1490,21 +1496,24 @@ export class SpriteBank {
    * World pickup — 16×16 icon → resPx×resPx bitmap (nearest-neighbor), then integer-upscaled
    * to displayPx so on-screen pixels stay chunky (e.g. 10→20 = 2× block size).
    */
-  drawGroundItem(ctx, spriteName, sx, sy, displayPx = 20, bobY = 0, resPx = 10, angle = 0) {
-    const bitmap = this._getGroundItemBitmap(spriteName, resPx);
+  drawGroundItem(ctx, spriteName, sx, sy, displayPx = 20, bobY = 0, resPx = 10, angle = 0, flipX = false) {
+    const bitmap = resPx == null ? this.images[spriteName] ?? this._getImage(spriteName)
+      : this._getGroundItemBitmap(spriteName, resPx);
     if (!bitmap) return;
-    const dw = displayPx;
-    const dh = displayPx;
+    const size = resPx ?? Math.max(bitmap.width, bitmap.height);
+    const dw = resPx == null ? displayPx * bitmap.width / size : displayPx;
+    const dh = resPx == null ? displayPx * bitmap.height / size : displayPx;
     const drawX = sx - dw * 0.5;
-    const drawY = (sy - dh + bobY);
+    const drawY = sy - dh + bobY;
     ctx.imageSmoothingEnabled = false;
     const image = this.getBakedShadeBitmap(ctx, bitmap);
-    const width = dw * bitmap.width / resPx;
-    const height = dh * bitmap.height / resPx;
-    if (angle) {
+    const width = displayPx * bitmap.width / size;
+    const height = displayPx * bitmap.height / size;
+    if (angle || flipX) {
       ctx.save();
       ctx.translate(sx, drawY + dh / 2);
-      ctx.rotate(angle);
+      if (angle) ctx.rotate(angle);
+      if (flipX) ctx.scale(-1, 1);
       ctx.drawImage(image, -dw / 2, -dh / 2, width, height);
       ctx.restore();
     } else {

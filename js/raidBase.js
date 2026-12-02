@@ -605,14 +605,26 @@ export class RaidBase {
       input.addEventListener('change',()=>saveToggle(key,input.checked));
     }
     const settingsButton = root.querySelector('#raid-settings-open');
-    settingsButton.addEventListener('click', () => {
+    const pauseSettingsButton = document.getElementById('pause-settings-btn');
+    const settingsHome = settings.parentElement;
+    let settingsOpener = settingsButton;
+    const openSettings = (opener) => {
+      if (settings.open) return;
+      settingsOpener = opener;
+      if (opener === pauseSettingsButton) opener.closest('#pause-menu').append(settings);
       settings.showModal();
       const title=settings.querySelector('h2');
       title.tabIndex=-1; title.focus({preventScroll:true});
       settings.scrollTop=0;
       requestAnimationFrame(()=>{settings.scrollTop=0;});
+    };
+    settingsButton.addEventListener('click', () => openSettings(settingsButton));
+    pauseSettingsButton?.addEventListener('click', () => openSettings(pauseSettingsButton));
+    settings.addEventListener('close', () => {
+      if (settings.open) return;
+      if (settings.parentElement !== settingsHome) settingsHome.append(settings);
+      settingsOpener.focus({ preventScroll: true });
     });
-    settings.addEventListener('close', () => settingsButton.focus({ preventScroll: true }));
     for (const label of root.querySelectorAll('nav button, #raid-settings-open, #raid-deploy, #raid-deploy-confirm, #raid-deploy-title, .raid-base-overview h2, .raid-base-mission p, .raid-transfer-hint, .raid-station-description, [data-base-panel="craft"] > h2, [data-base-panel="shop"] h2, #raid-settings :is(h2, legend, label span)')) {
       const text = label.textContent.trim();
       const uppercase = label.matches('h2, nav button, #raid-settings-open, #raid-deploy, #raid-deploy-confirm');
@@ -1151,7 +1163,8 @@ export class RaidBase {
       return verticalFrame(card) + verticalFrame(grid) + headings.reduce((height, node) =>
         height + node.offsetHeight + frame(node, 'marginTop', 'marginBottom'), 0);
     };
-    const availableWidth = container.clientWidth - frame(container, 'paddingLeft', 'paddingRight');
+    const availableWidth = mobile ? container.offsetWidth - horizontalFrame(container)
+      : container.clientWidth - frame(container, 'paddingLeft', 'paddingRight');
     const panelStyle = getComputedStyle(this.stashPanel);
     const cardGap = parseFloat(panelStyle.columnGap) || 0;
     const rowGap = parseFloat(panelStyle.rowGap) || 0;
@@ -1162,9 +1175,12 @@ export class RaidBase {
     );
     const widthBudget = availableWidth * (mobile ? 0.96 : 0.94);
     const maxCardWidth = sideBySide ? (widthBudget - cardGap) / 2 : widthBudget;
-    const headerHeight = cardHeader(loadout);
-    const stashHeaderHeight = cardHeader(stash);
-    let availableHeight = container.clientHeight - frame(container, 'paddingTop', 'paddingBottom');
+    // Mobile card sizing uses fixed header space so item and label changes cannot resize the grids.
+    const mobileHeaderHeight = review ? 48 : 64;
+    const headerHeight = mobile ? mobileHeaderHeight : cardHeader(loadout);
+    const stashHeaderHeight = mobile ? mobileHeaderHeight : cardHeader(stash);
+    let availableHeight = mobile ? container.offsetHeight - verticalFrame(container)
+      : container.clientHeight - frame(container, 'paddingTop', 'paddingBottom');
     if (review) {
       const dialog = this.deployDialog;
       const header = dialog.querySelector(':scope > header').offsetHeight;

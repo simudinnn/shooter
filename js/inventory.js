@@ -330,6 +330,17 @@ export class InventoryUI {
       ? this.game.corpses?.isInInteractRange(this.game.player, chest)
       : this.game.chests?.isInInteractRange(this.game.player, chest);
     if (!inRange) return;
+    if (!chest.isCorpse) {
+      if (!this.pendingChest || this.pendingChest.player !== this.game.player) {
+        const duration = 0.9;
+        this.pendingChest = { chest, player: this.game.player, duration, remaining: duration };
+      }
+      return;
+    }
+    this._finishOpenChest(chest);
+  }
+
+  _finishOpenChest(chest) {
     this.chestMode = true;
     this.chest = chest;
     if (!chest.isCorpse) {
@@ -339,6 +350,30 @@ export class InventoryUI {
     }
     this._setChestLayout(true);
     this._openUi();
+  }
+
+  updatePendingUses(dt) {
+    const player = this.game.player;
+    const opening = this.pendingChest;
+    if (opening) {
+      if (opening.player !== player || !player.alive || this.open
+        || !this.game.chests.isInInteractRange(player, opening.chest)) {
+        this.pendingChest = null;
+      } else if ((opening.remaining -= dt) <= 0) {
+        this.pendingChest = null;
+        this._finishOpenChest(opening.chest);
+      }
+    }
+    const healing = this.pendingHeal;
+    if (!healing) return;
+    if (healing.player !== player || !player.alive || player.itemSlots[healing.index] !== healing.item
+      || !player.isItemSlotUnlocked(healing.index)) {
+      this.pendingHeal = null;
+    } else if ((healing.remaining -= dt) <= 0) {
+      this.pendingHeal = null;
+      this._useConsumable(player, healing.index, true);
+      if (this.open) this.render();
+    }
   }
 
   _openUi() {
@@ -1322,7 +1357,7 @@ export class InventoryUI {
     },true);
   }
 
-  _useConsumable(player, index) {
+  _useConsumable(player, index, ready = false) {
     const item = player.itemSlots[index];
     if (isAccessItem(item) || normalizeThrowableItem(item) || (item?.kind==='material'&&PLACEABLE_TOOLS.includes(item.key))) {
       this.game.heldThrowable = { index, key: item.key };
@@ -1332,6 +1367,22 @@ export class InventoryUI {
     const normalized = normalizeConsumableItem(item);
     if (!normalized) return false;
     const heal = getConsumableHealAmount(normalized.key);
+    if (!ready && (heal > 0 || normalized.key === 'vaccine')) {
+      if (this.pendingHeal?.player === player || !player.isItemSlotUnlocked(index)) return false;
+      if (heal > 0 && player.health >= player.maxHealth) {
+        this.game.items.setPickupMsg('Already at full health', { error: true });
+        return false;
+      }
+      const duration = normalized.key === 'medkit' ? 1.8 : 1;
+      this.pendingHeal = { player, index, item, duration, remaining: duration };
+      const time = performance.now() / 1000;
+      player.cancelReload(time);
+      player.melee.charging = false;
+      player.melee.swingUntil = time;
+      this.close();
+      this.game.items.setPickupMsg('Using ' + getItemDisplayName({ ...normalized, amount: 1 }) + '…');
+      return true;
+    }
     if (normalized.key === 'armor_plate') {
       if (player.armor >= 50) return false;
       player.armor = 50;

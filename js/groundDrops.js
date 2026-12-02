@@ -6,7 +6,7 @@ import { normalizeMaterialItem } from './materials.js';
 export const GROUND_DROP_INTERACT_DIST = 2.4;
 /** Logical pixel resolution of the downsampled ground-item bitmap (16→10 nearest-neighbor). */
 export const GROUND_DROP_RES_PX = 10;
-/** On-screen size — integer upscale of RES bitmap (10×1.6 ≈ chunky 16px). */
+/** On-screen size of the downsampled bitmap in logical pixels. */
 export const GROUND_DROP_DISPLAY_PX = 16;
 export const GROUND_DROP_MIN_SEP = 0.62;
 export const GROUND_DROP_MAX = 64;

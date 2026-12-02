@@ -2173,14 +2173,30 @@ body.mobile-ui .inv-cursor-follow {
 #damage-flash {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at center, transparent 40%, rgba(200, 30, 30, 0.4) 100%);
-  opacity: 0;
-  transition: opacity 0.1s;
+  background: radial-gradient(ellipse at center, transparent 34%, #780611a8 77%, #ae101f 100%);
+  opacity: var(--bleeding, 0);
+  transition: opacity 280ms ease-out;
   pointer-events: none;
 }
 
 #damage-flash.active {
-  opacity: 1;
+  opacity: max(var(--bleeding, 0), 0.82);
+  transition-duration: 65ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #damage-flash.low-health:not(.active) {
+    animation: raid-heartbeat 1.45s ease-in-out infinite;
+  }
+}
+@keyframes raid-heartbeat {
+  0%, 32%, 100% { opacity: var(--bleeding, 0); }
+  9% { opacity: calc(var(--bleeding, 0) * 1.25); }
+  16% { opacity: calc(var(--bleeding, 0) * 1.05); }
+  23% { opacity: calc(var(--bleeding, 0) * 1.16); }
+}
+body.game-active #game-canvas {
+  filter: var(--raid-health-filter, none);
+  transition: filter 480ms ease-out;
 }
 
 /* Mobile controls */
@@ -2588,7 +2604,8 @@ body.game-active.mobile-ui .inv-combine-btn {
   inset: 0;
   display: flex;
   color: #efe5d3;
-  background: #141615;
+  --raid-base-background: radial-gradient(ellipse at 90% 8%, #191813, transparent 60%), #090b0a;
+  background: #090b0a;
   touch-action: pan-y;
 }
 
@@ -2599,7 +2616,7 @@ body.game-active.mobile-ui .inv-combine-btn {
   flex-direction: column;
   overflow: auto;
   font: 14px/1.45 system-ui, sans-serif;
-  background: radial-gradient(ellipse at 90% 8%, #191813, transparent 60%), #090b0a;
+  background: var(--raid-base-background);
 }
 
 .raid-base-top,
@@ -2817,8 +2834,8 @@ body.mobile-ui #raid-extract-hud {
 }
 #raid-results[data-outcome="loss"] { --raid-result-accent: #c7735e; }
 #raid-results .inv-pixel-text-img { zoom: clamp(1, calc(100dvw / 1050px), 2.25); }
-#raid-results h2 .inv-pixel-text-img { zoom: clamp(1.35, calc(100dvw / 760px), 3); }
-#raid-results h2 { text-align: center; }
+#raid-results h2 .inv-pixel-text-img { display:block; margin-inline:auto; max-width:100%; height:auto; zoom:clamp(1.85, calc(100dvw / 560px), 4); }
+#raid-results h2 { width:100%; text-align:center; }
 #raid-results[data-outcome="success"] h2 .inv-pixel-text-img {
   filter: brightness(.68) sepia(1) saturate(2.8) hue-rotate(68deg);
 }
@@ -2890,7 +2907,7 @@ body.mobile-ui #raid-extract-hud {
     padding: 10px 14px;
   }
   #raid-results :is(h2, h3, p) { margin-bottom: 5px; }
-  #raid-results h2 .inv-pixel-text-img { zoom: 1.15; }
+  #raid-results h2 .inv-pixel-text-img { zoom: 1.65; }
   #raid-results .raid-result-stats { padding: 6px; gap: 4px 8px; margin-bottom: 8px; }
   #raid-result-items {
     min-height: 0;
@@ -3478,7 +3495,7 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
   border: 1px solid #61543c;
   background: #242621;
 }
-#raid-base #raid-settings {
+#overlay #raid-settings {
   box-sizing: border-box;
   width: min(560px, 94dvw);
   max-height: 92dvh;
@@ -4145,7 +4162,7 @@ body.game-active :is(#hud-time, #health-bar-wrap, #interact-prompt, #raid-extrac
 /* Real locks fill the slot. Locked shop items keep the normal item padding. */
 #raid-base #raid-shop .raid-base-slot[data-locked="true"] > img:not(.raid-gear-placeholder) {width:77.777778% !important;height:77.777778% !important;max-width:77.777778% !important;max-height:77.777778% !important;}
 .option-unavailable,button:disabled { opacity:.42;filter:grayscale(1); }
-.raid-sale-pile { display:flex !important;flex-wrap:wrap;gap:8px 0 !important;padding-right:20px;max-width:250px; }
+.raid-sale-pile { display:flex !important;flex-wrap:wrap;gap:8px 0 !important;box-sizing:border-box;width:100%;max-width:none;padding-inline:8px 29px; }
 .raid-sale-pile > div { position:relative;flex:0 0 25px;width:25px;overflow:visible; }
 :is(#raid-base,#inventory) .raid-quantity-dialog .raid-sale-pile > div > img { flex:none;width:46px;height:46px;max-width:none;object-fit:contain; }
 .inv-cursor-follow {width:128px !important;height:128px !important;}
@@ -4243,7 +4260,8 @@ body.mobile-ui {
   --mobile-safe-bottom:max(12px,env(safe-area-inset-bottom,0px));
   --mobile-safe-left:max(14px,env(safe-area-inset-left,0px));
 }
-body.mobile-ui #raid-base {box-sizing:border-box;padding:var(--mobile-safe-top) var(--mobile-safe-right) var(--mobile-safe-bottom) var(--mobile-safe-left);}
+body.mobile-ui #raid-base {box-sizing:border-box;padding:var(--mobile-safe-top) var(--mobile-safe-right) var(--mobile-safe-bottom) var(--mobile-safe-left);background:var(--raid-base-background);}
+body.mobile-ui #raid-base .raid-base-frame {background:transparent;}
 body.mobile-ui #raid-base .raid-base-frame {width:100%;max-width:none;}
 body.mobile-ui #raid-base .raid-base-top {
   grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
@@ -4360,7 +4378,7 @@ body.mobile-ui #raid-base .raid-base-workspace .raid-loadout-layout {min-height:
 #inventory #chest-panel-layout {top:34px;height:calc(100% - 34px);}
 #inventory #chest-panel {height:calc(var(--chest-slot-size) * var(--loot-rows,2) + (var(--loot-rows,2) - 1) * 6px + 54px + 2 * (var(--chest-inner-pad) + var(--ui-panel-border)));}
 body.mobile-ui #raid-base .raid-base-header-actions {flex-direction:row;}
-body.mobile-ui #raid-base #raid-settings {
+body.mobile-ui #overlay #raid-settings {
   box-sizing:border-box;width:min(480px,calc(100dvw - var(--mobile-safe-left) - var(--mobile-safe-right)));
   max-width:none;max-height:calc(100dvh - var(--mobile-safe-top) - var(--mobile-safe-bottom));
   padding:12px;margin:auto;overflow:auto;scroll-behavior:auto;
@@ -4372,7 +4390,7 @@ body.mobile-ui #raid-settings fieldset {min-width:0;padding:6px;margin:0;}
 body.mobile-ui #raid-settings fieldset :is(label,div) {margin:5px 0;gap:6px;}
 body.mobile-ui #raid-settings :is(legend,label,fieldset div) .inv-pixel-text-img {height:12px;width:auto;max-width:100%;object-fit:contain;}
 body.mobile-ui #raid-settings .raid-smooth-slider {width:85px;flex:0 0 85px;}
-body.mobile-ui #overlay #raid-base #raid-settings form > button {--ui-btn-border:5px;min-height:32px;padding:4px 8px;margin:0;}
+body.mobile-ui #overlay #raid-settings form > button {--ui-btn-border:5px;min-height:32px;padding:4px 8px;margin:0;}
 body.mobile-ui #raid-settings form > button .inv-pixel-text-img {height:14px;width:auto;max-width:100%;}
 @media (orientation:portrait) {
  body.mobile-ui #raid-settings form {grid-template-columns:1fr;}
@@ -5475,9 +5493,9 @@ body:not(.mobile-ui) #raid-base #raid-base-upgrade .raid-upgrade-requirements .i
 body.mobile-ui #overlay #pause-menu .menu-btn-stack > button.ui-slice-button {
   --ui-btn-border: 5px;
   align-self: center;
-  width: min(100%, 220px);
+  width: min(100%, 270px);
   min-width: 0;
-  min-height: 34px;
+  min-height: clamp(42px, 11dvh, 56px);
   padding: 4px 10px;
 }
 body.mobile-ui #overlay #pause-menu .menu-btn-stack > button.ui-slice-button > .inv-pixel-text-img {
@@ -5550,10 +5568,38 @@ body.mobile-ui #mobile-hotbar .mb-btn-icon {
   padding: 0;
   scale: 1.2;
 }
+#pause-menu .menu-frame {
+  display: grid;
+  width: min(94dvw, 960px);
+  min-width: 0;
+  max-width: none;
+  max-height: 92dvh;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 1fr);
+  gap: clamp(8px, 2vw, 24px);
+}
+#pause-menu .menu-heading { grid-column: 1 / -1; margin: 0; }
+#pause-menu #raid-pause-challenges { width: auto; margin: 0; min-height: 0; overflow-y: auto; }
+#pause-menu .menu-btn-stack {
+  align-self: center;
+  min-width: 0;
+  gap: clamp(10px, 3dvh, 22px);
+}
+#overlay #pause-menu .menu-btn-stack > button.ui-slice-button {
+  width: min(100%, 280px);
+  min-width: 0;
+  min-height: clamp(46px, 9dvh, 64px);
+  align-self: center;
+  box-sizing: border-box;
+  padding-inline: clamp(4px, 1vw, 14px);
+}
+#pause-menu .menu-btn-stack > button > .inv-pixel-text-img { max-width: 100%; object-fit: contain; }
+#pause-menu #raid-reset-open { display: none; }
 body.mobile-ui #pause-menu .menu-frame {
-  width: min(88vw, 420px);
-  max-height: 88dvh;
+  max-height: 90dvh;
   padding: 8px 12px;
+}
+@media (max-width: 440px) {
+  #pause-menu .menu-frame { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
 }
 body.mobile-ui #pause-menu #raid-pause-challenges { padding: 4px; }
 body.mobile-ui #pause-menu #raid-pause-challenges article { padding: 5px 7px; }
@@ -5684,6 +5730,7 @@ body.game-active.mobile-ui #mobile-controls #mb-fire {
 }
 body.game-active.mobile-ui .joystick-base {
   border: 0;
+  border-radius: 0;
   background: url('assets/ui/joystick_background.png') center / 100% 100% no-repeat;
   box-shadow: none;
   image-rendering: pixelated;
