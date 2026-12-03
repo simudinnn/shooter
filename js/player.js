@@ -150,7 +150,7 @@ export const WEAPONS = {
     durabilityShots: 500,
     name: 'Revolver',
     magSize: 6,
-    damage: 30,
+    damage: 24,
     fireRate: 0.48,
     reloadTime: 2,
     bulletSpeed: 150,

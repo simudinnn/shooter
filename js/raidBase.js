@@ -182,14 +182,13 @@ for (const ammo of Object.values(SPECIAL_AMMO_BOXES)) {
 
 const FEATURED_SHOP_COLOR = '#c18af6';
 const FEATURED_SHOP = [
-  ...SHOP.filter(offer => offer.requiresTier),
-  ...['fal', 'm24', 'famas', 'military_vest', 'police_vest', 'backpack3', 'grenade', 'molotov', 'vaccine']
-    .map(key => SHOP.find(offer => offer.item.key === key)),
+  ...SHOP.filter(offer => SPECIAL_AMMO_BOXES[offer.item.key]
+    || ['fal', 'm24', 'famas', 'military_vest', 'backpack3', 'grenade', 'vaccine'].includes(offer.item.key))
+    .map(offer => ({ ...offer, price: Math.max(300, offer.price) })),
   { item: { kind: 'material', key: 'radar', amount: 1 }, price: 480 },
-  { item: { kind: 'material', key: 'key', amount: 1 }, price: 160 },
   { item: { kind: 'material', key: 'keycard', tier: 2, amount: 1 }, price: 440 },
   { item: { kind: 'material', key: 'keycard', tier: 3, amount: 1 }, price: 720 },
-  { item: { kind: 'melee', key: 'metal_bat' }, price: 220 },
+  { item: { kind: 'melee', key: 'metal_bat' }, price: 350 },
 ].filter(Boolean);
 
 function featuredShopWindow(now = Date.now()) {
@@ -558,47 +557,44 @@ export class RaidBase {
     this.music.preload = 'auto';
     this.music.volume = 0.28;
     const settings = root.querySelector('#raid-settings');
-    const musicEnabled = root.querySelector('#raid-music-enabled');
-    const soundEnabled = root.querySelector('#raid-sound-enabled');
     const musicVolume = root.querySelector('#raid-music-volume');
     const soundVolume = root.querySelector('#raid-sound-volume');
     try {
-      musicEnabled.checked = localStorage.getItem('raid-base-music') !== 'off';
-      soundEnabled.checked = localStorage.getItem('raid-sound-effects') !== 'off';
-      musicVolume.value = localStorage.getItem('raid-music-volume') ?? musicVolume.value;
-      soundVolume.value = localStorage.getItem('raid-effects-volume') ?? soundVolume.value;
+      if (localStorage.getItem('raid-base-music') === 'off') musicVolume.value = '0';
+      else musicVolume.value = localStorage.getItem('raid-music-volume') ?? musicVolume.value;
+      if (localStorage.getItem('raid-sound-effects') === 'off') soundVolume.value = '0';
+      else soundVolume.value = localStorage.getItem('raid-effects-volume') ?? soundVolume.value;
     } catch {}
-    this.music.muted = !musicEnabled.checked;
-    this.soundEnabled = soundEnabled.checked;
     const applyVolume = () => {
       this.musicVolume = Number(musicVolume.value) / 100;
       if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
       else this.music.volume = this.musicVolume;
       this.soundVolume = Number(soundVolume.value) / 100;
+      this.music.muted = this.musicVolume === 0;
+      if (this.music.muted) this.music.pause();
+      this.soundEnabled = this.soundVolume > 0;
       setSound(this.soundEnabled, this.soundVolume);
+      for (const slider of [musicVolume, soundVolume]) {
+        this.pixelLabel(settings.querySelector('output[for="' + slider.id + '"]'), slider.value + '%');
+      }
     };
     applyVolume();
-    for (const [slider, key] of [[musicVolume, 'raid-music-volume'], [soundVolume, 'raid-effects-volume']]) {
+    for (const [slider, key, legacy] of [[musicVolume, 'raid-music-volume', 'raid-base-music'], [soundVolume, 'raid-effects-volume', 'raid-sound-effects']]) {
       this.styleSlider(slider);
-      slider.addEventListener('input', applyVolume);
+      slider.addEventListener('input', () => {
+        applyVolume();
+        if (slider === musicVolume) this.startMusic(true);
+      });
       slider.addEventListener('change', () => {
-        try { localStorage.setItem(key, slider.value); } catch {}
+        try {
+          localStorage.setItem(key, slider.value);
+          localStorage.removeItem(legacy);
+        } catch {}
       });
     }
     const saveToggle = (key, enabled) => {
       try { localStorage.setItem(key, enabled ? 'on' : 'off'); } catch {}
     };
-    musicEnabled.addEventListener('change', () => {
-      this.music.muted = !musicEnabled.checked;
-      if (musicEnabled.checked) this.startMusic();
-      else this.music.pause();
-      saveToggle('raid-base-music', musicEnabled.checked);
-    });
-    soundEnabled.addEventListener('change', () => {
-      this.soundEnabled = soundEnabled.checked;
-      applyVolume();
-      saveToggle('raid-sound-effects', this.soundEnabled);
-    });
     for(const [id,key] of [['raid-shadows-enabled','raid-shadows'],['raid-debug-enabled','raid-debug']]){
       const input=root.querySelector('#'+id);
       try{input.checked=localStorage.getItem(key)!=='off';}catch{}
@@ -625,7 +621,7 @@ export class RaidBase {
       if (settings.parentElement !== settingsHome) settingsHome.append(settings);
       settingsOpener.focus({ preventScroll: true });
     });
-    for (const label of root.querySelectorAll('nav button, #raid-settings-open, #raid-deploy, #raid-deploy-confirm, #raid-deploy-title, .raid-base-overview h2, .raid-base-mission p, .raid-transfer-hint, .raid-station-description, [data-base-panel="craft"] > h2, [data-base-panel="shop"] h2, #raid-settings :is(h2, legend, label span)')) {
+    for (const label of root.querySelectorAll('nav button, #raid-settings-open, #raid-deploy, #raid-deploy-confirm, #raid-deploy-title, .raid-base-overview h2, .raid-base-mission p, .raid-transfer-hint, .raid-station-description, [data-base-panel="craft"] > h2, [data-base-panel="shop"] h2, #raid-settings :is(h2, legend, .raid-setting-volume > span, .raid-setting-toggle > span)')) {
       const text = label.textContent.trim();
       const uppercase = label.matches('h2, nav button, #raid-settings-open, #raid-deploy, #raid-deploy-confirm');
       this.pixelLabel(label, uppercase ? text.toUpperCase() : text, label.matches('p') ? 320 : undefined);
@@ -888,6 +884,11 @@ export class RaidBase {
           this.pixelLabel(quantity, `x${challenge.item.amount}`);
           rewards.append(quantity);
         }
+      }
+      if (challenge.item && challenge.cash) {
+        const plus = document.createElement('span');
+        this.pixelLabel(plus, '+');
+        rewards.append(plus);
       }
       if(challenge.cash){const cash=document.createElement('img');cash.src='assets/items/misc/cash.png';cash.alt='Cash';const amount=document.createElement('span');this.pixelLabel(amount,String(challenge.cash));rewards.append(amount,cash);}
       card.append(title, objective, progressRow, rewards);

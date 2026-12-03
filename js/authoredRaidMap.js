@@ -208,6 +208,7 @@ export class AuthoredRaidWorld extends World {
     this.mapChests = [];
     this.mapHatches = [];
     this.mapDoors = [];
+    this.mapWindows = [];
     this.mapPlayerSpawns = [];
     this.mapWallObstacles = [];
     this.mapSideWalls = [];
@@ -227,6 +228,11 @@ export class AuthoredRaidWorld extends World {
       const path = mapAssetPath(asset);
       assets.add(path);
       if (mapCornerLayout(asset)) assets.add(sideWall);
+      if (/\/windows\//i.test(path)) {
+        const closedPath = path.replace(/_open\.png$/, '.png');
+        assets.add(closedPath);
+        assets.add(closedPath.replace(/\.png$/, '_open.png'));
+      }
       const door = doorMatch(path);
       if (door) assets.add(door[1] + (door[2].toLowerCase() === 'open' ? 'closed_' : 'open_') + door[3]);
     }
@@ -569,6 +575,15 @@ export class AuthoredRaidWorld extends World {
       halfH: horizontal ? (fence ? TILE / 16 : TILE / 4) : vertical ? TILE * 5 / 8 : wall ? TILE / 2 : image.height * pixel / 4,
       blocksBullets: !window&&!fence, blocksVision: !window&&!fence,
     };
+    if (window && collision) {
+      const closedPath = path.replace(/_open\.png$/, '.png');
+      const openImage = images.get(closedPath.replace(/\.png$/, '_open.png'));
+      prop.windowOpen = Boolean(openImage && Math.random() < 0.4);
+      prop.image = prop.windowOpen ? openImage : images.get(closedPath) ?? image;
+      prop.windowObstacle = obstacle;
+      prop.windowVertical = vertical;
+      if (prop.windowOpen) this.mapWindows.push(prop);
+    }
     if (vertical && collision) this.mapSideWalls.push(obstacle);
     if (window && horizontal && collision) {
       for (const side of [-1, 1]) {

@@ -34,7 +34,7 @@ const GUN_SPRITES = ['glock', 'm16', 'm870', 'm24', 'uzi', 'revolver', 'famas', 
 /** Pump / bolt guns use a dedicated mid-fire cycle strip. */
 const GUN_CYCLE_SPRITES = ['m870', 'm24'];
 const MELEE_SPRITES = ['knife', 'fire_axe', 'wooden_bat', 'crowbar', 'metal_bat', 'nailed_bat', 'machete', 'axe', 'shovel', 'broom'];
-const UNARMED_SPRITES = ['hand'];
+const UNARMED_SPRITES = ['hand', 'hand_rest'];
 /** 16×16 inventory / GUI icons — weapon only, no hands (assets/items/weapons/{name}.png). */
 export const ITEM_WEAPON_SPRITES = [...GUN_SPRITES, ...MELEE_SPRITES];
 
@@ -164,6 +164,11 @@ const CORE_ASSETS = {
   small_keycard: 'assets/items/small/keycard.png',
   small_gas_bottle: 'assets/items/small/gas_bottle.png',
   small_barbed_wire: 'assets/items/small/barbed_wire.png',
+  small_apple: 'assets/items/small/apple.png',
+  small_bandage: 'assets/items/small/bandage.png',
+  small_medkit: 'assets/items/small/medkit.png',
+  small_vaccine: 'assets/items/small/adrenaline.png',
+  small_armor_plate: 'assets/items/small/armor.png',
   grenade: 'assets/items/weapons/grenade.png',
   flare: 'assets/items/weapons/flare.png',
   molotov: 'assets/items/weapons/molotov.png',

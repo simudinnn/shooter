@@ -49,7 +49,7 @@ import { chestSpriteName, getItemDisplayName, getItemIconSrc, rollChestLoot } fr
 import { SpriteBank, gunAimTransform, gunPivotHoldOffset, getReloadPoseBlend, getReloadHoldScreenX, getMeleeHoldPose, getHandHoldPose, getWalkSheet, getWalkAnim, getEnemyBodySheet, getEnemyBodyAnim, velToSpriteAngle, getPlayerSheet, getPlayerAnim, getPlayerFlipX, getPlayerBounceY, getPlayerIdleBreathY, getWalkBounceY, resolveFlipX, isMovingForward, CHAR_NATIVE_PX, CHARACTER_SIZE_RATIO, getEnemyNativePx, getEnemyDrawScale, spriteFeetOffset, PARTICLE_FX_NATIVE_PX, getParticleFxSprite, getParticleFxAnim } from './sprites.js';
 import { collectCollisionTargets, moveWithEntityCollision, applyApproachPush, updateLocomotion, isSprintAnimSpeed, entityPushRadius } from './collision.js';
 import { drawCollisionDebug } from './collisionDebug.js';
-import { createStepDust, createBulletCasing, createBloodSplatter, createRobotHitSparks, createRobotSmoke, createRobotFire, createRobotDeathFx, PARTICLE_SIZE_UNIT } from './particles.js';
+import { createBulletCasing, createBloodSplatter, createRobotHitSparks, createRobotSmoke, createRobotFire, createRobotDeathFx, PARTICLE_SIZE_UNIT } from './particles.js';
 import { VirtualJoystick } from './joystick.js';
 import { InventoryUI, INV_CURSOR_SRC } from './inventory.js';
 import { getWeaponAmmoType, AMMO_TYPES } from './ammo.js';
@@ -106,7 +106,6 @@ class Game {
     this.particles = [];
     this._weaponBreathY = 0;
     this._lastWalkStep = -1;
-    this._lastBounceLand = -1;
     this.mouseDown = false;
     this.prevMouseDown = false;
     this._lastMoveDirX = 0;
@@ -376,7 +375,7 @@ class Game {
       this._gameCursorEl.dataset.sprite = sprite;
       this._gameCursorEl.src = path;
     }
-    const size = sprite === 'inv_cursor' ? 112 : (this.mobile ? 36 : 54);
+    const size = sprite === 'inv_cursor' ? 112 : (this.mobile ? 36 : 120);
     this._gameCursorEl.style.width = `${size}px`;
     this._gameCursorEl.style.height = `${size}px`;
     if (this.mobile) {
@@ -941,6 +940,10 @@ class Game {
       this.debugCollision = !this.debugCollision;
       return;
     }
+    if (!this.mobile && e.code === 'Space' && this._tryVaultWindow(this._getInteractWindow())) {
+      e.preventDefault();
+      return;
+    }
     if (e.code === 'KeyR') {
       this._tryStartReload(performance.now() / 1000);
     }
@@ -1046,8 +1049,7 @@ class Game {
     this.canvas.addEventListener('wheel', (e) => {
       if (!this.running || this.paused || this._panelOpen()) return;
       e.preventDefault();
-      this.heldThrowable = null;
-      if (this.player?.toggleWeaponSlot()) this.audio.weaponSwitch();
+      if (this.player) this._selectRaidHand(1 - this.player.activeHandSlot);
     }, { passive: false });
 
     this._bindMobileControls();
@@ -1479,6 +1481,8 @@ class Game {
     this.heldThrowable = null;
     this.thrownItems = [];
     this.placedTools = [];
+    this._pendingVault = null;
+    this._handRestAt = 0;
     this._shakeUntil = this._shakeX = this._shakeZ = this._damageFlashUntil = 0;
     this._lowHealthLevel = null;
     this._toolPositions = new WeakMap();
@@ -1550,7 +1554,6 @@ class Game {
     this._camLeanPxX = 0;
     this._camLeanPxZ = 0;
     this._lastWalkStep = -1;
-    this._lastBounceLand = -1;
     this.kills = saveData?.kills ?? 0;
     this.raiderKills = 0;
     this.playTimeBase = saveData?.playTimeMs ?? 0;
@@ -1648,7 +1651,7 @@ class Game {
     }
 
 
-    const inventoryOpen = this._panelOpen();
+    const inventoryOpen = this._panelOpen() || Boolean(this._pendingVault);
     const healing = this.inventoryUI.pendingHeal?.player === this.player;
     if (this.player?.alive && this.world && time >= this._nextTerrainWarmup) {
       this._nextTerrainWarmup = time + 0.08;
@@ -1777,23 +1780,9 @@ class Game {
           }
           this._lastWalkStep = walkStep;
         }
-
-        const bounceLand = Math.floor(this.player.walkPhase / 2);
-        if (bounceLand !== this._lastBounceLand) {
-          this._lastBounceLand = bounceLand;
-          if (bounceLand > 0) {
-            const mx = this.player.moveDirX ?? 0;
-            const mz = this.player.moveDirZ ?? 0;
-            const feetOffZ = spriteFeetOffset(CHAR_NATIVE_PX, SPRITE_PLAYER) / PPU;
-            const feetX = this.player.x - mx * 0.1;
-            const feetZ = this.player.z + feetOffZ - mz * 0.1;
-            this.particles.push(...createStepDust(feetX, feetZ));
-          }
-        }
       } else {
         this.player.isSprinting = false;
         this._lastWalkStep = -1;
-        this._lastBounceLand = -1;
       }
       }
 
@@ -1815,7 +1804,7 @@ class Game {
         const melee = this.player.getActiveMelee();
         if (melee?.noCharge) {
           if (fireEdge && this.player.canMeleeCharge(time)) {
-            this.player.startInstantMeleeSwing(time);
+            if (this.player.startInstantMeleeSwing(time)) this._handRestAt = time + 1;
           }
         } else if (this.player.isMeleeActive()) {
           if (this.mouseDown && this.player.canMeleeCharge(time)) {
@@ -1843,7 +1832,6 @@ class Game {
       this.player.moveDirX = 0;
       this.player.moveDirZ = 0;
       this._lastWalkStep = -1;
-      this._lastBounceLand = -1;
       this.prevMouseDown = this.mouseDown;
     }
 
@@ -2097,7 +2085,12 @@ class Game {
   _selectRaidHand(index) {
     this.heldThrowable = null;
     this._aimAssistTarget = null;
-    this.player?.setActiveHandSlot(index);
+    const player = this.player;
+    if (!player || player.activeHandSlot === index) return;
+    const previous = player.getHandSlotItem(player.activeHandSlot);
+    if (!player.setActiveHandSlot(index)) return;
+    const next = player.getHandSlotItem(index);
+    if ([previous, next].some(item => item?.kind === 'weapon' || item?.kind === 'melee')) this.audio.weaponSwitch();
   }
 
   _placeHeldTool(index,key) {
@@ -2153,7 +2146,7 @@ class Game {
     this.audio.explosion(this._soundOffset(tool,tool.z));
     this.particles.push(...createExplosion(tool.x,tool.z),...createExplosion(tool.x,tool.z),...createRobotSmoke(tool.x,tool.z,1.5));
     const radius = tool.radius ?? TILE * 2;
-    const damage = tool.damage ?? 85;
+    const damage = tool.damage ?? 110;
     this._damagePlayerFromThrowable(tool,radius,damage,time,blocked);
     for(const npc of this.robots)if(npc.alive&&Math.hypot(npc.x-tool.x,npcCollisionZ(npc)-tool.z)<radius&&!blocked(tool.x,tool.z,npc.x,npcCollisionZ(npc)))this._damageRobot(npc,damage,tool.x,tool.z);
     for(const other of this.placedTools)if(!other.done&&other.key==='gas_bottle'&&Math.hypot(other.x-tool.x,other.z-tool.z)<TILE*2&&!blocked(tool.x,tool.z,other.x,other.z,other.obstacle))this._explodeGasBottle(other,time);
@@ -2178,8 +2171,8 @@ class Game {
             wire.cooldowns.set(actor,time+0.4);
             wire.health -= 4;
             wire.done = wire.health <= 0;
-            if(actor===this.player)this._damagePlayerFromThrowable(wire,TILE,4,time,()=>false);
-            else this._damageRobot(actor,4,wire.x,wire.z);
+            if(actor===this.player)this._damagePlayerFromThrowable(wire,TILE,7,time,()=>false);
+            else this._damageRobot(actor,7,wire.x,wire.z);
           }
         }
       }
@@ -2273,11 +2266,11 @@ class Game {
         this.audio.explosion(this._soundOffset(item, item.z));
         this.particles.push(...createExplosion(item.x, item.z), ...createExplosion(item.x, item.z),
           ...createExplosion(item.x, item.z), ...createRobotSmoke(item.x, item.z, 1.6));
-        this._damagePlayerFromThrowable(item, TILE * 2, 85, time, blocked);
+        this._damagePlayerFromThrowable(item, TILE * 2, 110, time, blocked);
         for (const npc of [...this.robots]) {
           const z = npcCollisionZ(npc);
           if (npc.alive && Math.hypot(npc.x - item.x, z - item.z) < TILE * 2
-            && !blocked(item.x, item.z, npc.x, z)) this._damageRobot(npc, 85, item.x, item.z);
+            && !blocked(item.x, item.z, npc.x, z)) this._damageRobot(npc, 110, item.x, item.z);
         }
         item.done = true;
       }
@@ -2537,7 +2530,73 @@ class Game {
     return best;
   }
 
-  /** Door for interact — proximity on mobile; cursor hover + range on desktop. */
+  _getInteractWindow(hoverOnly = false) {
+    if (!this.player?.alive || this._panelOpen() || this._pendingVault) return null;
+    const z = npcCollisionZ(this.player);
+    let distance = TILE * 0.95;
+    let nearest = null;
+    for (const window of this.world?.mapWindows ?? []) {
+      if (!window.windowOpen) continue;
+      const gap = Math.hypot(window.windowObstacle.x - this.player.x, window.windowObstacle.z - z);
+      if (gap > distance) continue;
+      if (hoverOnly) {
+        const point = this._worldToScreen(window.x, window.z);
+        if (Math.abs(point.x - this.mouse.sx) > TILE * PPU * 0.55
+          || Math.abs(point.y - this.mouse.sy) > TILE * PPU * 0.55) continue;
+      }
+      nearest = window;
+      distance = gap;
+    }
+    return nearest;
+  }
+
+  _windowLanding(window, side) {
+    const player = this.player;
+    const obstacle = window.windowObstacle;
+    const shape = player.getMoveCollider();
+    const x = window.windowVertical ? obstacle.x - side * (obstacle.halfW + shape.radius + 0.2) : obstacle.x;
+    const feet = window.windowVertical ? obstacle.z : obstacle.z - side * (obstacle.halfH + shape.radius + 0.2);
+    const z = feet - shape.zOff;
+    if (this.world.checkCollisionShape(x, z, shape)
+      || this.world.segmentBlocked(player.x, npcCollisionZ(player), x, feet, 0.08, false, null,
+        { solidTrace: true, ignoreObstacle: obstacle })
+      || this.robots.some(robot => robot.alive && Math.hypot(robot.x - x, npcCollisionZ(robot) - feet) < shape.radius + entityPushRadius(robot))) return null;
+    return { x, z };
+  }
+
+  _tryVaultWindow(window) {
+    if (!window?.windowOpen || this._pendingVault || this.inventoryUI.pendingHeal || this.inventoryUI.pendingChest
+      || this._panelOpen() || this._isSpawnRevealActive()) return false;
+    const obstacle = window.windowObstacle;
+    const side = Math.sign(window.windowVertical ? this.player.x - obstacle.x : npcCollisionZ(this.player) - obstacle.z) || 1;
+    if (!this._windowLanding(window, side)) {
+      this.items.setPickupMsg('Clear the other side of the window.', { error: true });
+      return true;
+    }
+    const duration = 0.7;
+    this._pendingVault = { window, side, duration, remaining: duration };
+    this.mouseDown = false;
+    return true;
+  }
+
+  _updateWindowVault(dt) {
+    const vault = this._pendingVault;
+    if (!vault) return;
+    const obstacle = vault.window.windowObstacle;
+    if (!this.player.alive || this._panelOpen()
+      || Math.hypot(this.player.x - obstacle.x, npcCollisionZ(this.player) - obstacle.z) > TILE * 0.95) {
+      this._pendingVault = null;
+      return;
+    }
+    if ((vault.remaining -= dt) > 0) return;
+    this._pendingVault = null;
+    const landing = this._windowLanding(vault.window, vault.side);
+    if (!landing) return;
+    this.player.x = landing.x;
+    this.player.z = landing.z;
+    this._toolPositions.delete(this.player);
+  }
+
   _getInteractDoor() {
     if (this.world?.raidMap) {
       let nearest = null;
@@ -2585,6 +2644,10 @@ class Game {
   _tryInteract() {
     if (this._isSpawnRevealActive()) return false;
     if (this._callHatch()) return true;
+    if (this.mobile) {
+      const window = this._getInteractWindow();
+      if (window && this._tryVaultWindow(window)) return true;
+    }
     if (this._tryToggleNearbyDoor()) return true;
     if (this._tryPickupGroundDrop()) return true;
     if (this._tryOpenNearbyChest()) return true;
@@ -2721,7 +2784,7 @@ class Game {
   }
 
   _tryStartReload(time) {
-    if (this.player.isMeleeActive() || this.inventoryUI.pendingHeal?.player === this.player) return;
+    if (this.player.isMeleeActive() || this._pendingVault || this.inventoryUI.pendingHeal?.player === this.player) return;
     const result = this.player.startReload(time);
     if (!result) return;
     if (result.error) { this.items.setPickupMsg(result.error, { error: true }); return; }
@@ -2902,7 +2965,7 @@ class Game {
             bullet.active = true;
           }
           if (effect === 'sniper_explosive') {
-            this._explodeGasBottle({ x: robot.x, z: npcCollisionZ(robot), radius: TILE, damage: 35 }, time);
+            this._explodeGasBottle({ x: robot.x, z: npcCollisionZ(robot), radius: TILE, damage: 45 }, time);
           }
           return;
         }
@@ -3045,10 +3108,26 @@ class Game {
 
     if (this.player.isMeleeActive() || this.player.isUnarmed()) {
       const isHand = !!this.player.getActiveMelee()?.noCharge;
-      const punchExtend = isHand
-        ? this.player.getMeleeSwingLunge(drawTime)
-        : lunge;
-      const drop = isHand ? 0 : this.player.getMeleeSwingDrop(drawTime);
+      let punchExtend = 0;
+      let punchLift = 0;
+      if (isHand && this.player.isMeleeSwinging(drawTime)) {
+        const t = this.player.getMeleeSwingT(drawTime);
+        if (t < 0.18) {
+          punchExtend = -0.25 * t / 0.18;
+          punchLift = -2 * t / 0.18;
+        } else if (t < 0.34) {
+          const snap = 1 - (1 - (t - 0.18) / 0.16) ** 3;
+          punchExtend = -0.25 + 1.15 * snap;
+          punchLift = -2 + 3 * snap;
+        } else {
+          const recovery = ((1 - t) / 0.66) ** 2;
+          punchExtend = 0.9 * recovery;
+          punchLift = recovery;
+        }
+      }
+      const relaxed = isHand && !this.player.isSprinting && !this.player.isMeleeSwinging(drawTime)
+        && drawTime >= this._handRestAt;
+      const drop = isHand ? punchLift : this.player.getMeleeSwingDrop(drawTime);
       const bladeTilt = isHand ? 0 : this.player.getMeleeBladeTilt(drawTime);
       const meleePose = isHand
         ? getHandHoldPose(this.player, punchExtend)
@@ -3060,13 +3139,13 @@ class Game {
       return {
         isMelee: true,
         isShotFlash: false,
-        sx: playerGs.x + meleeOffX,
-        sy: playerGs.y + meleeOffY + drop + handBounce + idleBreath,
-        aimAngle: meleePose.angle,
+        sx: playerGs.x + (relaxed ? Math.hypot(meleeOffX, meleeOffY) * (meleePose.flipX ? -1 : 1) : meleeOffX),
+        sy: playerGs.y + (relaxed ? idleBreath : meleeOffY + drop + handBounce + idleBreath),
+        aimAngle: relaxed ? 0 : meleePose.angle,
         aimFlip: meleePose.flipX,
         pivot: 'shoulder',
         tilt: bladeTilt,
-        weaponDraw,
+        weaponDraw: relaxed ? { sheet: 'hand_rest' } : weaponDraw,
         weaponAnim,
       };
     }
@@ -3655,6 +3734,16 @@ class Game {
           const bottomZ = chest.z + ((chest.spriteHeight ?? 16) - CHEST_DRAW_PIVOT.ny) * SPRITE_CHEST / PPU;
           shadeSpriteAcrossRoom(chest.x, bottomZ, drawChest);
         }
+        if (!chest.opened) {
+          const pulse = Math.max(0, Math.sin(drawTime * 1.9 + chest.x * 0.21)) ** 5;
+          if (pulse > 0.04) {
+            const x = Math.round(s.x + 3);
+            const y = Math.round(s.y - 7);
+            ctx.fillStyle = `rgba(249, 231, 173, ${pulse * 0.3})`;
+            ctx.fillRect(x - 2, y, 5, 1);
+            ctx.fillRect(x, y - 2, 1, 5);
+          }
+        }
       }});
     }
     for(const tool of this.placedTools??[]){
@@ -3805,18 +3894,21 @@ class Game {
     }});
     const gunClip = insideBuilding ? buildingGunClipBounds(insideBuilding)
       : this.world.getGunClipBounds?.(playerX, playerSortZ, playerSortZ + Math.cos(this.player.angle) * TILE);
-    drawList.push({ z: playerSortZ + 0.02, sortBias: SORT_GUN, bakedShade: playerShade, draw: () => {
+    const drawPlayerHand = (target) => {
       const accessItem=this.player.getHandSlotItem(this.player.activeHandSlot);
-      if (this.heldThrowable || isAccessItem(accessItem)) {
+      const healing = this.inventoryUI.pendingHeal;
+      const healKey = healing?.player === this.player ? healing.key : null;
+      if (healKey || this.heldThrowable || isAccessItem(accessItem)) {
         const point = this._entityToScreen(this.player.x, this.player.z);
-        const key = this.heldThrowable?.key ?? accessItem.key;
+        const key = healKey ?? this.heldThrowable?.key ?? accessItem.key;
         const sprite = `small_${key}`;
-        this.sprites.drawGroundItem(ctx, sprite, point.x + (playerFlip ? -12 : 12),
-          point.y + playerBounce + 8, 18, 0, null, 0, playerFlip);
+        this.sprites.drawGroundItem(target, sprite, point.x + (playerFlip ? -12 : 12),
+          point.y + playerBounce + 8, 15, 0, null, 0, playerFlip);
       } else {
-        this._drawWeaponSprite(ctx, this._getGunScreenPose(drawTime), gunClip);
+        this._drawWeaponSprite(target, this._getGunScreenPose(drawTime), gunClip);
       }
-    }});
+    };
+    drawList.push({ z: playerSortZ, sortBias: SORT_GUN, bakedShade: playerShade, draw: () => drawPlayerHand(ctx) });
     for (const building of visibleBuildings) {
       const playerInside = insideBuilding === building;
       const bOriginX = building.originX;
@@ -4006,6 +4098,7 @@ class Game {
         grass.globalCompositeOperation = 'destination-out';
         const player = this._entityToScreen(playerX, playerZ);
         this.sprites.draw(grass, playerSheet, player.x, player.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
+        drawPlayerHand(grass);
         grass.globalCompositeOperation = 'source-over';
         ctx.drawImage(layer, 0, 0, width, height, x / scale, y / scale, width / scale, height / scale);
       }
@@ -4086,7 +4179,7 @@ class Game {
   _drawPlayerCooldown(ctx, time) {
     const healing = this.inventoryUI.pendingHeal;
     const opening = this.inventoryUI.pendingChest;
-    const action = healing?.player === this.player ? healing : opening?.player === this.player ? opening : null;
+    const action = this._pendingVault ?? (healing?.player === this.player ? healing : opening?.player === this.player ? opening : null);
     if (action) {
       const sprite = this.sprites.images.filling_circle;
       if (!sprite) return;
@@ -4302,8 +4395,10 @@ class Game {
     const lockedLabel = interactDoor?.lockType && !interactDoor.unlocked
       ? (interactDoor.lockType === 'key' ? 'Locked (Key)' : 'Locked (Keycard ' + ['', 'I', 'II', 'III'][interactDoor.lockTier ?? 1] + ')')
       : null;
+    const window = this._getInteractWindow(!this.mobile);
     const mbInteract = document.getElementById('mb-interact');
     const mobileAction = canCallHatch ? ['pick_up', 'Call extract']
+      : window ? ['jump_through_window', 'Climb through window']
       : canToggleDoor && !lockedLabel ? ['open_door', interactDoor.doorOpen ? 'Close door' : 'Open door']
       : canOpenChestMobile || canOpenCorpseMobile || canPickupDropMobile ? ['pick_up', 'Loot'] : null;
     if (this.mobile) {
@@ -4318,15 +4413,15 @@ class Game {
       }
     }
 
-    const showPrompt = !this.mobile && (canCallHatch || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
+    const showPrompt = !this.mobile && (canCallHatch || window || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
     const prompt = this.el.interactPrompt;
     prompt.classList.toggle('hidden', !showPrompt);
     if (showPrompt) {
       const doorVerb = interactDoor?.doorOpen ? 'close' : 'open';
-      const text = canCallHatch ? 'to call extract' : canToggleDoor
+      const text = canCallHatch ? 'to call extract' : window ? 'to jump through window' : canToggleDoor
         ? (lockedLabel ?? ('to ' + doorVerb + ' door'))
         : canOpenCorpse ? 'to loot' : pickupDrop ? pickupDrop.label : 'to open';
-      const action = canCallHatch ? 'e' : canToggleDoor && lockedLabel ? '' : 'right_click';
+      const action = canCallHatch ? 'e' : window ? 'space' : canToggleDoor && lockedLabel ? '' : 'right_click';
       if (prompt.dataset.text !== text || prompt.dataset.action !== action) {
         const icon = document.createElement('span');
         icon.className = 'raid-action-prompt-icon';
@@ -4336,7 +4431,7 @@ class Game {
         prompt.replaceChildren(...(action ? [icon, label] : [label]));
         prompt.dataset.text = text;
         prompt.dataset.action = action;
-        prompt.setAttribute('aria-label', (action === 'e' ? 'E ' : action ? 'Right click ' : '') + text);
+        prompt.setAttribute('aria-label', (action === 'e' ? 'E ' : action === 'space' ? 'Space ' : action ? 'Right click ' : '') + text);
       }
       prompt.style.left = this.mouse.clientX + 'px';
       prompt.style.top = (this.mouse.clientY - 28) + 'px';
@@ -4393,6 +4488,7 @@ class Game {
     const health = this.player.health;
     this._update(dt, time);
     this.inventoryUI.updatePendingUses(dt);
+    this._updateWindowVault(dt);
     if (this.player.health < health) this._damageFlashUntil = time + 0.24;
     this._updateDamageEffects(time);
     if (vest !== this.player.equipmentSlots[0] || backpack !== this.player.equipmentSlots[1]) {

@@ -330,13 +330,14 @@ export class InventoryUI {
       ? this.game.corpses?.isInInteractRange(this.game.player, chest)
       : this.game.chests?.isInInteractRange(this.game.player, chest);
     if (!inRange) return;
-    if (!chest.isCorpse) {
+    if (!chest.isCorpse && !chest.opened) {
       if (!this.pendingChest || this.pendingChest.player !== this.game.player) {
         const duration = 0.9;
         this.pendingChest = { chest, player: this.game.player, duration, remaining: duration };
       }
       return;
     }
+    this.pendingChest = null;
     this._finishOpenChest(chest);
   }
 
@@ -344,7 +345,8 @@ export class InventoryUI {
     this.chestMode = true;
     this.chest = chest;
     if (!chest.isCorpse) {
-      if(!chest._challengeSearched&&this.game.player.raidStats){chest._challengeSearched=true;this.game.player.raidStats.chestsSearched=(this.game.player.raidStats.chestsSearched??0)+1;}
+      const stats = this.game.player.raidStats;
+      if (!chest.opened && stats) stats.chestsSearched = (stats.chestsSearched ?? 0) + 1;
       chest.opened = true;
       this.game.audio?.chestOpen(this.game._soundOffset(chest, chest.z));
     }
@@ -967,10 +969,10 @@ export class InventoryUI {
     const title = this._contextMenuEl.querySelector('.inv-context-title');
     const desc = this._contextMenuEl.querySelector('.inv-context-desc');
     const actions = this._contextMenuEl.querySelector('.inv-context-actions');
-    const maxTextW = Math.max(120, Math.min(326, (this._contextMenuEl.offsetWidth || 280) - 28));
+    const maxTextW = Math.max(120, Math.min(this.game.mobile ? 326 : 410, (this._contextMenuEl.offsetWidth || (this.game.mobile ? 280 : 420)) - 28));
     title.dataset.rarity = itemTextRarity(item);
     setElementWrappedPixelText(title, getItemDisplayName(item), maxTextW, PIXEL_TEXT_SCALE, { fillColor: ITEM_TEXT_COLORS[title.dataset.rarity] });
-    setElementWrappedPixelText(desc, this._contextDetailText(item), maxTextW, PIXEL_TEXT_SCALE_SM);
+    setElementWrappedPixelText(desc, this._contextDetailText(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
     actions.innerHTML = '';
     if((container==='item'||container==='chest')&&isContainer(item)){
       const btn=document.createElement('button');btn.type='button';btn.className='inv-context-btn';this._setBtnLabel(btn,'Open');
@@ -1367,14 +1369,15 @@ export class InventoryUI {
     const normalized = normalizeConsumableItem(item);
     if (!normalized) return false;
     const heal = getConsumableHealAmount(normalized.key);
-    if (!ready && (heal > 0 || normalized.key === 'vaccine')) {
+    if (normalized.key === 'armor_plate' && player.armor >= 50) return false;
+    if (!ready && (heal > 0 || normalized.key === 'vaccine' || normalized.key === 'armor_plate')) {
       if (this.pendingHeal?.player === player || !player.isItemSlotUnlocked(index)) return false;
       if (heal > 0 && player.health >= player.maxHealth) {
         this.game.items.setPickupMsg('Already at full health', { error: true });
         return false;
       }
       const duration = normalized.key === 'medkit' ? 1.8 : 1;
-      this.pendingHeal = { player, index, item, duration, remaining: duration };
+      this.pendingHeal = { player, index, item, key: normalized.key, duration, remaining: duration };
       const time = performance.now() / 1000;
       player.cancelReload(time);
       player.melee.charging = false;
@@ -1384,7 +1387,6 @@ export class InventoryUI {
       return true;
     }
     if (normalized.key === 'armor_plate') {
-      if (player.armor >= 50) return false;
       player.armor = 50;
     } else if (normalized.key === 'vaccine') {
       const time = performance.now() / 1000;

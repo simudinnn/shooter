@@ -103,25 +103,27 @@
         <dialog id="raid-settings" aria-label="Settings">
           <h2>Settings</h2>
           <form method="dialog">
-            <fieldset>
-              <legend>Audio</legend>
-              <label><span>Base music</span><input id="raid-music-enabled" type="checkbox" checked></label>
-              <label><span>Music volume</span><input id="raid-music-volume" type="range" min="0" max="100" value="28"></label>
-              <label><span>Sound effects</span><input id="raid-sound-enabled" type="checkbox" checked></label>
-              <label><span>Effects volume</span><input id="raid-sound-volume" type="range" min="0" max="100" value="45"></label>
-            </fieldset>
-            <fieldset>
-              <legend>Display</legend>
-              <label><span>Shadows</span><input id="raid-shadows-enabled" type="checkbox" checked></label>
-              <label><span>FPS and frame time</span><input id="raid-debug-enabled" type="checkbox" checked></label>
-            </fieldset>
-            <fieldset>
-              <legend>Raid record</legend>
-              <div id="raid-extract-count"></div>
-              <div id="raid-loss-count"></div>
-            </fieldset>
-            <button type="button" id="raid-reset-open" class="ui-slice-button">Reset progress</button>
-            <button class="ui-slice-button">Close</button>
+            <div class="raid-settings-options">
+              <fieldset>
+                <legend>Audio</legend>
+                <div class="raid-setting-volume"><span>Music volume</span><input id="raid-music-volume" aria-label="Music volume" type="range" min="0" max="100" value="28"><output for="raid-music-volume" aria-hidden="true"></output></div>
+                <div class="raid-setting-volume"><span>Effects volume</span><input id="raid-sound-volume" aria-label="Effects volume" type="range" min="0" max="100" value="45"><output for="raid-sound-volume" aria-hidden="true"></output></div>
+              </fieldset>
+              <fieldset>
+                <legend>Display</legend>
+                <div class="raid-setting-toggle"><span>Shadows</span><input id="raid-shadows-enabled" type="checkbox" aria-label="Shadows" checked></div>
+                <div class="raid-setting-toggle"><span>FPS and frame time</span><input id="raid-debug-enabled" type="checkbox" aria-label="FPS and frame time" checked></div>
+              </fieldset>
+              <fieldset>
+                <legend>Raid record</legend>
+                <div id="raid-extract-count"></div>
+                <div id="raid-loss-count"></div>
+              </fieldset>
+            </div>
+            <div class="raid-settings-actions">
+              <button type="button" id="raid-reset-open" class="ui-slice-button">Reset progress</button>
+              <button class="ui-slice-button">Close</button>
+            </div>
           </form>
         </dialog>
         <dialog id="raid-reset-dialog" class="raid-quantity-dialog" aria-label="Reset progress">
@@ -209,6 +211,15 @@
     </div>
     <div id="kill-counter"><span id="zone-label" class="pixel-text-host">Base</span></div>
     <div id="wave-banner" class="hidden pixel-text-host"></div>
+    <aside id="raid-control-hints" aria-label="Keyboard and mouse controls">
+      <div aria-label="E to open inventory"><span class="raid-action-prompt-icon" data-key="e" aria-hidden="true"></span><img src="assets/ui/actions/inventory.png" alt=""></div>
+      <div aria-label="R to reload"><span class="raid-action-prompt-icon" data-key="r" aria-hidden="true"></span><img src="assets/ui/actions/reload.png" alt=""></div>
+      <div aria-label="Right click to loot"><span class="raid-action-prompt-icon" data-key="right-click" aria-hidden="true"></span><img src="assets/ui/actions/pick_up.png" alt=""></div>
+      <div aria-label="Left click to fire"><span class="raid-action-prompt-icon" data-key="left-click" aria-hidden="true"></span><img src="assets/ui/actions/fire.png" alt=""></div>
+      <div aria-label="Shift to sprint"><span class="raid-action-prompt-icon" data-key="shift" aria-hidden="true"></span><img src="assets/ui/actions/sprint.png" alt=""></div>
+      <div aria-label="Space to jump through an open window"><span class="raid-action-prompt-icon" data-key="space" aria-hidden="true"></span><img src="assets/ui/actions/jump_through_window.png" alt=""></div>
+      <div aria-label="Scroll wheel to switch weapon"><span class="raid-action-prompt-icon" data-key="scroll-wheel" aria-hidden="true"></span><img src="assets/ui/actions/switch_weapon.png" alt=""></div>
+    </aside>
     <div id="damage-flash"></div>
     <pre id="raid-performance" aria-hidden="true"></pre>
   </div>
