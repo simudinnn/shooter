@@ -1,4 +1,4 @@
-const CACHE = 'robot-ruins-v709';
+const CACHE = 'robot-ruins-v710';
 // Bundled game files, including content first requested during a raid.
 const OFFLINE_FILES = [
   "./index.html",
@@ -102,7 +102,6 @@ const OFFLINE_FILES = [
   "./assets/buildings/windows/brick_open.png",
   "./assets/buildings/windows/gray.png",
   "./assets/buildings/windows/gray_open.png",
-  "./assets/buildings/windows/wall_ew.png",
   "./assets/buildings/windows/white_wood.png",
   "./assets/buildings/windows/white_wood_open.png",
   "./assets/buildings/windows/wood.png",
@@ -471,9 +470,20 @@ const offlinePaths = new Set(OFFLINE_FILES);
 async function precache() {
   const cache = await caches.open(CACHE);
   for (let i = 0; i < OFFLINE_FILES.length; i += 16) {
-    await cache.addAll(OFFLINE_FILES.slice(i, i + 16).map(path => new Request(
-      new URL(path, self.registration.scope), { cache: 'reload' },
-    )));
+    await Promise.all(OFFLINE_FILES.slice(i, i + 16).map(async path => {
+      const request = new Request(new URL(path, self.registration.scope), { cache: 'reload' });
+      const response = await fetch(request);
+      if (response.ok) {
+        await cache.put(request, response);
+        return;
+      }
+      // A stale sprite or sound entry must not prevent the game code from updating.
+      if ((response.status === 404 || response.status === 410) && /\.(?:png|ogg)$/i.test(path)) {
+        console.warn('Offline asset is missing:', path);
+        return;
+      }
+      throw new Error(`Could not cache ${path}: ${response.status}`);
+    }));
   }
 }
 
