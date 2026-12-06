@@ -121,6 +121,10 @@
               </fieldset>
             </div>
             <div class="raid-settings-actions">
+              <button type="button" id="raid-save-export" class="ui-slice-button">Export save</button>
+              <button type="button" id="raid-save-import" class="ui-slice-button">Import save</button>
+              <input id="raid-save-file" type="file" accept=".json,application/json" hidden>
+              <p id="raid-save-status" role="status" hidden></p>
               <button type="button" id="raid-reset-open" class="ui-slice-button">Reset progress</button>
               <button class="ui-slice-button">Close</button>
             </div>

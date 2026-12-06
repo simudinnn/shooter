@@ -9,7 +9,7 @@ import { cashTotal, changeCash, migrateCash } from './cash.js';
 import { storageLayout, applyStorageLayout, itemWidth, itemSize, canEquipHand, styleItemSlot } from './itemFootprint.js';
 import economy from './economy-data.js';
 import { Player, WEAPONS, splitOversizedStacks } from './player.js';
-import { capturePlayerState } from './saveGame.js';
+import { capturePlayerState, parseProfileBackup, readSave } from './saveGame.js';
 import { getItemDescription, getItemDisplayName, getItemIconSrc, itemTextRarity, ITEM_TEXT_COLORS } from './loot.js';
 import { INV_LOCK_SRC } from './inventory.js';
 import { equipmentSlotFor, itemDurability, MAX_DURABILITY } from './equipment.js';
@@ -65,8 +65,8 @@ export function getSellPrice(item) {
   const price = economy.sellPrices[item.kind]?.[item.kind==='ammo'?item.ammoType:item.kind==='bandage'?'bandage':item.key]
     ?? (item.kind === 'weapon' && DISPLAY_ONLY_GUNS[item.key] ? DISPLAY_ONLY_GUNS[item.key].price * 0.35 : undefined);
   if (item.key === 'cash' && item.kind === 'material') return 1;
-  if (item.kind === 'material') return roundSellPrice(0.65 * (price ?? economy.economy.materialSellCash) * (isTieredItem(item) ? [0, 0.6, 1, 1.7][packTier(item)] : 1));
-  return price ? roundSellPrice(0.65 * price * itemDurability(item) / MAX_DURABILITY) : 0;
+  if (item.kind === 'material') return roundSellPrice(0.6 * (price ?? economy.economy.materialSellCash) * (isTieredItem(item) ? [0, 0.6, 1, 1.7][packTier(item)] : 1));
+  return price ? roundSellPrice(0.6 * price * itemDurability(item) / MAX_DURABILITY) : 0;
 }
 const XP_PER_LEVEL = 300;
 const XP_LEVEL_INCREMENT = 150;
@@ -601,12 +601,64 @@ export class RaidBase {
       input.addEventListener('change',()=>saveToggle(key,input.checked));
     }
     const settingsButton = root.querySelector('#raid-settings-open');
+    const fileInput = settings.querySelector('#raid-save-file');
+    const saveStatus = settings.querySelector('#raid-save-status');
+    const showSaveStatus = (message) => {
+      saveStatus.hidden = !message;
+      this.pixelLabel(saveStatus, message, 180);
+    };
+    settings.querySelector('#raid-save-export').addEventListener('click', () => {
+      if (!root.contains(settings) || this.profile?.deployed) return;
+      const save = readSave();
+      if (!save?.profile || save.profile.deployed) {
+        showSaveStatus('No safe-zone save to export.');
+        return;
+      }
+      const blob = new Blob([JSON.stringify(save)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'zombie-ruins-save.json';
+      settings.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      showSaveStatus('Save exported.');
+    });
+    settings.querySelector('#raid-save-import').addEventListener('click', () => {
+      if (root.contains(settings) && !this.profile?.deployed) fileInput.click();
+    });
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (!file) return;
+      let profile;
+      try {
+        if (file.size > 2_000_000) throw new Error('Save file is too large.');
+        profile = normalizeRaidProfile(parseProfileBackup(await file.text()));
+        const player = new Player();
+        player.applySaveData(profile.kit);
+      } catch {
+        showSaveStatus('Invalid or unsupported save file.');
+        return;
+      }
+      if (!settings.open || !root.contains(settings) || this.profile?.deployed) return;
+      if (!window.confirm('Replace your current progress with this save?')) return;
+      if (!this.save(profile)) {
+        showSaveStatus('Could not import save.');
+        return;
+      }
+      settings.close();
+      this.show(profile);
+      this.setStatus('Save imported.');
+    });
     const pauseSettingsButton = document.getElementById('pause-settings-btn');
     const settingsHome = settings.parentElement;
     let settingsOpener = settingsButton;
     const openSettings = (opener) => {
       if (settings.open) return;
       settingsOpener = opener;
+      showSaveStatus('');
       if (opener === pauseSettingsButton) opener.closest('#pause-menu').append(settings);
       settings.showModal();
       const title=settings.querySelector('h2');

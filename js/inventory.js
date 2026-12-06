@@ -1383,7 +1383,6 @@ export class InventoryUI {
       player.melee.charging = false;
       player.melee.swingUntil = time;
       this.close();
-      this.game.items.setPickupMsg('Using ' + getItemDisplayName({ ...normalized, amount: 1 }) + '…');
       return true;
     }
     if (normalized.key === 'armor_plate') {

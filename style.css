@@ -4501,7 +4501,7 @@ body {
   --button-shadow-pixel: calc(var(--ui-btn-border, 4px) / var(--ui-btn-slice, 2));
   box-shadow: var(--button-shadow-pixel) var(--button-shadow-pixel) 0 #0009;
 }
-[data-rarity="epic"] > .inv-pixel-text-img {
+[data-rarity="rare"] > .inv-pixel-text-img {
   animation: epic-text-glow 2.8s ease-in-out infinite alternate;
 }
 @keyframes epic-text-glow {
@@ -4509,7 +4509,7 @@ body {
   to { filter: drop-shadow(0 0 4px #bd75efaa); }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-rarity="epic"] > .inv-pixel-text-img { animation: none; }
+  [data-rarity="rare"] > .inv-pixel-text-img { animation: none; }
 }
 
 
@@ -5593,7 +5593,7 @@ body.mobile-ui #mobile-hotbar .mb-btn-icon {
   padding-inline: clamp(4px, 1vw, 14px);
 }
 #pause-menu .menu-btn-stack > button > .inv-pixel-text-img { max-width: 100%; object-fit: contain; }
-#pause-menu #raid-reset-open { display: none; }
+#pause-menu :is(#raid-reset-open, #raid-save-export, #raid-save-import, #raid-save-status) { display: none; }
 body.mobile-ui #pause-menu .menu-frame {
   max-height: 90dvh;
   padding: 8px 12px;

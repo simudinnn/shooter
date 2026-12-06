@@ -40,6 +40,25 @@ export function writeSave(data) {
   }
 }
 
+export function parseProfileBackup(text) {
+  if (text.length > 2_000_000) throw new Error('Save file is too large.');
+  const saved = JSON.parse(text);
+  if (saved?.v !== SAVE_VERSION) throw new Error('Unsupported save version.');
+  const profile = saved.profile;
+  const validSlots = slots => Array.isArray(slots) && slots.length <= 2048 && slots.every(item =>
+    item === null || (item && typeof item === 'object'
+      && ['material', 'ammo', 'bandage', 'consumable', 'equipment', 'melee', 'weapon', 'throwable'].includes(item.kind)
+      && (item.kind === 'ammo' ? typeof item.ammoType === 'string' : item.kind === 'bandage' || typeof item.key === 'string')
+      && (item.amount == null || (Number.isSafeInteger(item.amount) && item.amount > 0
+        && (item.key === 'cash' || item.amount <= 10000)))));
+  if (!profile || profile.deployed || !Number.isSafeInteger(profile.xp) || profile.xp < 0 || profile.xp > 1e9
+    || !validSlots(profile.stash) || !validSlots(profile.kit?.itemSlots)
+    || !validSlots(profile.kit?.handSlots) || !validSlots(profile.kit?.equipmentSlots)) {
+    throw new Error('This file does not contain a valid safe-zone save.');
+  }
+  return profile;
+}
+
 function cloneSlots(slots) {
   return slots.map((s) => (s ? { ...s } : null));
 }

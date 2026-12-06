@@ -1,4 +1,4 @@
-import { SPECIAL_AMMO_BOXES } from './ammo.js';
+import { AMMO_BOX_AMOUNTS, SPECIAL_AMMO_BOXES } from './ammo.js';
 import { resolveBlueprint } from './blueprints.js';
 export const isTieredItem=item=>isPack(item)||(item?.kind==='material'&&item.key==='keycard');
 export const isPack=item=>item?.kind==='material'&&item.key?.endsWith('_pack');
@@ -7,7 +7,6 @@ export const packTier=item=>Math.max(1,Math.min(3,Math.floor(item?.tier??1)));
 export function rollPackTier(){const roll=Math.random();return roll<0.7?1:roll<0.95?2:3;}
 const pick=values=>values[Math.floor(Math.random()*values.length)];
 const material = (key, amount = 1) => ({ kind: 'material', key, amount });
-export const AMMO_BOX_AMOUNTS = { pistol_box: 48, rifle_box: 60, shotgun_box: 24, sniper_box: 20 };
 const MILITARY_AMMO = Object.keys(AMMO_BOX_AMOUNTS);
 const EQUIPMENT_BY_TIER = [
   ['backpack_1', 'vest', 'hunting_vest'],

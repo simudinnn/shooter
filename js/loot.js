@@ -1,6 +1,6 @@
-import { SPECIAL_AMMO_BOXES } from './ammo.js';
+import { AMMO_BOX_AMOUNTS, SPECIAL_AMMO_BOXES } from './ammo.js';
 import { isBlueprint, resolveBlueprint, DISPLAY_ONLY_GUNS, BLUEPRINT_SUPPLIES } from './blueprints.js';
-import { isPack, isTieredItem, packTier, rollPackTier, AMMO_BOX_AMOUNTS } from './containers.js';
+import { isPack, isTieredItem, packTier, rollPackTier } from './containers.js';
 import { content, contentKey, customWeapons } from './customContent.js';
 import { WEAPONS, MELEE_WEAPONS } from './player.js';
 import { weaponItemSpritePath } from './sprites.js';
@@ -540,9 +540,9 @@ export function itemTextRarity(item) {
   if (!item) return 'common';
   const key = item.key;
   if (SPECIAL_AMMO_BOXES[key] || Object.values(SPECIAL_AMMO_BOXES).some(ammo => ammo.type === item.ammoType) || ['fal', 'm24', 'military_vest', 'backpack3', 'blueprint'].includes(key)
-    || (isTieredItem(item) && packTier(item) === 3)) return 'epic';
+    || (isTieredItem(item) && packTier(item) === 3)) return 'rare';
   if (['m16', 'famas', 'police_vest', 'backpack2', 'laptop', 'jewlery', 'military_comp', 'blueprint_old'].includes(key)
-    || (isTieredItem(item) && packTier(item) === 2)) return 'rare';
+    || (isTieredItem(item) && packTier(item) === 2)) return 'uncommon';
   return 'common';
 }
-export const ITEM_TEXT_COLORS = { common: '#ffffff', rare: '#edbd5b', epic: '#c99afa' };
+export const ITEM_TEXT_COLORS = { common: '#edbd5b', uncommon: '#c99afa', rare: '#f07470' };

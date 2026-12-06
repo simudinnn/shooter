@@ -578,7 +578,7 @@ export class AuthoredRaidWorld extends World {
     if (window && collision) {
       const closedPath = path.replace(/_open\.png$/, '.png');
       const openImage = images.get(closedPath.replace(/\.png$/, '_open.png'));
-      prop.windowOpen = Boolean(openImage && Math.random() < 0.4);
+      prop.windowOpen = Boolean(openImage && Math.random() < 0.25);
       prop.image = prop.windowOpen ? openImage : images.get(closedPath) ?? image;
       prop.windowObstacle = obstacle;
       prop.windowVertical = vertical;

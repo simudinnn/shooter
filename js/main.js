@@ -3748,9 +3748,13 @@ class Game {
     }
     for(const tool of this.placedTools??[]){
       if(tool.done||!inView(tool.x,tool.z,TILE)||!lit(tool.x,tool.z))continue;
+      const point = worldToScreen(tool.x, tool.z);
+      const wire = tool.key === 'barbed_wire';
+      const gas = tool.key === 'gas_bottle';
+      if (drawShadows && (wire || gas)) {
+        characterShadows.push({ x: point.x, feetY: point.y - 2, rx: wire ? 13 : 7, ry: 3 });
+      }
       drawList.push({z:tool.z,sortBias:SORT_ENTITY,bakedShade:bakedShade(tool.x,tool.z),draw:()=>{
-        const point = this._worldToScreen(tool.x, tool.z);
-        const wire = tool.key === 'barbed_wire';
         const sprite = wire ? 'placed_barbed_wire' : tool.key === 'gas_bottle' ? 'placed_gas_bottle' : tool.key;
         this.sprites.drawGroundItem(ctx, sprite, point.x, point.y, wire ? 28 : 22, 0, null);
       }});
@@ -4181,8 +4185,20 @@ class Game {
     const opening = this.inventoryUI.pendingChest;
     const action = this._pendingVault ?? (healing?.player === this.player ? healing : opening?.player === this.player ? opening : null);
     if (action) {
-      const sprite = this.sprites.images.filling_circle;
-      if (!sprite) return;
+      const source = this.sprites.images.filling_circle;
+      if (!source) return;
+      if (!this._goldActionCircle) {
+        const canvas = document.createElement('canvas');
+        canvas.width = source.width;
+        canvas.height = source.height;
+        const tint = canvas.getContext('2d');
+        tint.drawImage(source, 0, 0);
+        tint.globalCompositeOperation = 'source-in';
+        tint.fillStyle = '#edbd5b';
+        tint.fillRect(0, 0, canvas.width, canvas.height);
+        this._goldActionCircle = canvas;
+      }
+      const sprite = this._goldActionCircle;
       const point = this._worldToScreen(this.player.x, this.player.z);
       const frameSize = sprite.width;
       const frames = Math.floor(sprite.height / frameSize);
