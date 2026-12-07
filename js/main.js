@@ -4200,8 +4200,21 @@ class Game {
         const tint = canvas.getContext('2d');
         tint.drawImage(source, 0, 0);
         tint.globalCompositeOperation = 'source-in';
-        tint.fillStyle = '#edbd5b';
-        tint.fillRect(0, 0, canvas.width, canvas.height);
+        // Repeat the pixel font's stepped highlight and shade in each frame.
+        const frameSize = source.width;
+        for (let y = 0; y + frameSize <= source.height; y += frameSize) {
+          const gradient = tint.createLinearGradient(0, y, 0, y + frameSize);
+          gradient.addColorStop(0, '#fff1be');
+          gradient.addColorStop(0.35, '#fff1be');
+          gradient.addColorStop(0.35, '#edbd5b');
+          gradient.addColorStop(0.62, '#edbd5b');
+          gradient.addColorStop(0.62, '#b47c2b');
+          gradient.addColorStop(0.82, '#b47c2b');
+          gradient.addColorStop(0.82, '#79501e');
+          gradient.addColorStop(1, '#79501e');
+          tint.fillStyle = gradient;
+          tint.fillRect(0, y, frameSize, frameSize);
+        }
         this._goldActionCircle = canvas;
       }
       const sprite = this._goldActionCircle;
