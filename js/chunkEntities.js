@@ -9,7 +9,7 @@ const totalSpawnWeight = 100 + customSpawnEntries.reduce((sum, [, entry]) => sum
 
 function pickEnemyType(roll) {
   let weight = roll * totalSpawnWeight;
-  if (weight < 100) return weight < 18 ? 'spitter' : 'spider';
+  if (weight < 100) return weight < 25 ? 'spitter' : 'spider';
   weight -= 100;
   for (const [type, entry] of customSpawnEntries) {
     weight -= entry.spawnWeight;

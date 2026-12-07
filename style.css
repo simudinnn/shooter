@@ -4505,8 +4505,8 @@ body {
   animation: epic-text-glow 2.8s ease-in-out infinite alternate;
 }
 @keyframes epic-text-glow {
-  from { filter: drop-shadow(0 0 2px #a057da55); }
-  to { filter: drop-shadow(0 0 4px #bd75efaa); }
+  from { filter: drop-shadow(0 0 2px #d9212155); }
+  to { filter: drop-shadow(0 0 4px #d92121aa); }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-rarity="rare"] > .inv-pixel-text-img { animation: none; }
@@ -6134,3 +6134,48 @@ body.mobile-ui #overlay #raid-settings {
     animation: pack-reward-reveal 260ms ease-out var(--pack-reveal-delay, 0ms) both;
   }
 }
+
+#safe-zone-fade {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: none;
+  background: #000;
+}
+#safe-zone-fade.visible { display: block; }
+
+#loading-screen {
+  background: radial-gradient(ellipse at center, #20271b 0%, #0c100b 55%, #000 100%);
+}
+#loading-screen .loading-frame {
+  width: min(80vw, 320px);
+  padding: 14px;
+  background: transparent !important;
+  border: 0;
+  box-shadow: none;
+  text-align: center;
+}
+#loading-screen .menu-heading {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+#loading-screen .loading-bar { height: 8px; }
+
+body:not(.mobile-ui) .inv-tooltip {
+  max-width: min(440px, 94vw);
+}
+body:not(.mobile-ui) .inv-tooltip > .inv-pixel-text-img { zoom: 1.4; }
+body:not(.mobile-ui) .inv-raid-context {
+  width: clamp(280px, 30vw, 400px);
+  padding: 16px 18px;
+}
+body:not(.mobile-ui) .inv-raid-context .inv-context-actions {
+  max-width: calc(clamp(250px, 26vw, 354px) - 32px);
+}
+body:not(.mobile-ui) .inv-context-menu button:is(.inv-context-btn, .ui-slice-button) > .inv-pixel-text-img {
+  scale: 1.24;
+}
+

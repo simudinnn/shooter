@@ -535,13 +535,23 @@ export function chestSpriteName(variant) {
 
 
 
+const DISPLAY_RARE_ITEMS = new Set([
+  'fire_axe', 'metal_bat', 'machete', 'grenade', 'mine', 'vaccine',
+  'radar', 'generator', 'key', 'electrical_trans', 'upgrade_kit',
+]);
+const DISPLAY_UNCOMMON_ITEMS = new Set([
+  'knife', 'crowbar', 'nailed_bat', 'axe', 'shovel', 'molotov', 'flare',
+  'barbed_wire', 'gas_bottle', 'medkit', 'armor_plate', 'battery', 'phone',
+  'fuel', 'electrical_comp', 'repair_kit', 'sewing_kit',
+]);
+
 export function itemTextRarity(item) {
   if (!item) return 'common';
   const key = item.key;
   if (SPECIAL_AMMO_BOXES[key] || Object.values(SPECIAL_AMMO_BOXES).some(ammo => ammo.type === item.ammoType) || ['fal', 'm24', 'military_vest', 'backpack3', 'blueprint'].includes(key)
-    || (isTieredItem(item) && packTier(item) === 3)) return 'rare';
+    || DISPLAY_RARE_ITEMS.has(key) || (isTieredItem(item) && packTier(item) === 3)) return 'rare';
   if (['m16', 'famas', 'police_vest', 'backpack2', 'laptop', 'jewlery', 'military_comp', 'blueprint_old'].includes(key)
-    || (isTieredItem(item) && packTier(item) === 2)) return 'uncommon';
+    || DISPLAY_UNCOMMON_ITEMS.has(key) || (isTieredItem(item) && packTier(item) === 2)) return 'uncommon';
   return 'common';
 }
 export const ITEM_TEXT_COLORS = { common: '#ffb10b', uncommon: '#9e2ef4', rare: '#d92121' };

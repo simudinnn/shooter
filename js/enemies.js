@@ -1,5 +1,5 @@
 import { getDoorWorldPos, entityFeetZ } from './buildingGen.js';
-import { collectCollisionTargets, moveWithEntityCollision, applyApproachPush, didDisplace, MOTION_IDLE_EPS, entityPushRadius } from './collision.js';
+import { collectCollisionTargets, moveWithEntityCollision, applyApproachPush, didDisplace, MOTION_IDLE_EPS, entityPushRadius, windowVaultLanding } from './collision.js';
 import { customEnemies } from './customContent.js';
 import { RAIDER_SPRITE_VARIANTS } from './sprites.js';
 import {
@@ -55,9 +55,13 @@ export class Robot {
     this.alive = true;
     this.baseSpeed = (10 + Math.random() * 2.2) * speedMultiplier * (1 + (wave - 1) * 0.05);
     this.speed = this.baseSpeed;
-    this.zombieRunSpeed = isZombieType(type) && Math.random() < 0.35
+    this.zombieRunSpeed = isZombieType(type) && Math.random() < (spitter ? 0.35 : 0.55)
       ? (13 + Math.random() * 4) * speedMultiplier * (1 + (wave - 1) * 0.05)
       : 0;
+    this.canVaultWindow = isZombieType(type) && Math.random() < 0.35;
+    this.nextWindowVault = 0;
+    this.nextDodge = null;
+    this.dodge = null;
     this.zombieHitPause = 0;
     this.zombieRunning = false;
     this.radius = 1.45;
@@ -126,6 +130,25 @@ export class Robot {
   }
 
   /** Feet-level movement circle — slightly larger than the player's. */
+  _tryWindowVault(world, player, robots) {
+    const feet = this.z + this.getMoveCollider().zOff;
+    const playerFeet = player.z + player.getMoveCollider().zOff;
+    for (const window of world.mapWindows ?? []) {
+      const obstacle = window.windowObstacle;
+      if (Math.hypot(this.x - obstacle.x, feet - obstacle.z) > TILE * 0.95) continue;
+      const playerSide = Math.sign(window.windowVertical ? player.x - obstacle.x : playerFeet - obstacle.z);
+      const landing = windowVaultLanding(world, window, this, [player, ...robots]);
+      if (!landing || landing.side !== -playerSide) continue;
+      this.x = landing.x;
+      this.z = landing.z;
+      this.moving = false;
+      this.bob = 0;
+      resetNavPlan(ensureNavState(this));
+      return true;
+    }
+    return false;
+  }
+
   getMoveCollider(ppu = PPU) {
     const nativePx = getEnemyNativePx(this.type);
     const scale = getEnemyDrawScale(this.type);
@@ -320,6 +343,27 @@ export class Robot {
     }
   }
 
+  _updateDodge(time, canDodge) {
+    if (!canDodge) {
+      this.dodge = null;
+      this.nextDodge = null;
+      return;
+    }
+    this.nextDodge ??= time + 0.6 + Math.random() * 1.5;
+    if (this.dodge && time >= this.dodge.end) this.dodge = null;
+    if (time < this.nextDodge) return;
+
+    this.nextDodge = time + 2.4 + Math.random() * 2.2;
+    if (Math.random() >= 0.65) return;
+    const mode = Math.random();
+    this.dodge = {
+      start: time,
+      end: time + 0.48,
+      side: mode < 0.5 ? (Math.random() < 0.5 ? -1 : 1) : 0,
+      pace: mode < 0.5 ? 0 : mode < 0.75 ? -0.23 : 0.16,
+    };
+  }
+
   /** Pathfind toward player (or door) while chasing; returns true if position changed. */
   _chaseMove(dt, player, world, robots, buildings, time) {
     const prevX = this.x;
@@ -341,7 +385,16 @@ export class Robot {
     const len = Math.hypot(dirX, dirZ) || 1;
     const remaining = Math.hypot(nav.goalX - prevX, nav.goalZ - prevZ);
     const speed = Math.min(1, remaining / Math.max(0.001, this.speed * dt));
-    this._move(dt, world, player, robots, dirX / len, dirZ / len, speed, { ignoreRobots: true, buildings });
+    const distance = Math.hypot(player.x - this.x, player.z - this.z);
+    const dodge = direct && isZombieType(this.type) && distance > this.meleeRange + player.radius + 0.5
+      ? this.dodge : null;
+    const phase = dodge ? (time - dodge.start) / (dodge.end - dodge.start) : 0;
+    const sway = dodge ? dodge.side * 0.31 * Math.sin(phase * 2 * Math.PI) : 0;
+    const pace = dodge ? 1 + dodge.pace * Math.sin(phase * Math.PI) : 1;
+    const moveX = (dirX - dirZ * sway) / len;
+    const moveZ = (dirZ + dirX * sway) / len;
+    this._move(dt, world, player, robots, moveX, moveZ, Math.min(speed * pace, speed < 1 ? speed : 1.16),
+      { ignoreRobots: true, buildings });
     const moved = didDisplace(prevX, prevZ, this.x, this.z);
     const forward = ((this.x - prevX) * dirX + (this.z - prevZ) * dirZ) / len;
     noteChaseMoveResult(this, forward > this.speed * dt * 0.2, dt);
@@ -581,6 +634,11 @@ export class Robot {
     if(canSee){this._doorMemoryUntil=time+14;this._doorTarget={x:player.x,z:entityFeetZ(player)};}
     const direct = canSee && !world.segmentBlocked(this.x, entityFeetZ(this), player.x, entityFeetZ(player),
       this.getMoveCollider().radius, false, null, { solidTrace: true });
+    if (!direct && this.canVaultWindow && time >= this.nextWindowVault
+      && (this.chasing || this.aggroByHit || canSee) && this._tryWindowVault(world, player, robots)) {
+      this.nextWindowVault = time + 2;
+      return;
+    }
     this._directHuntTarget = direct ? player : null;
     this._doorGoal = !direct && (this.chasing || this.aggroByHit || canSee) && time < (this._doorMemoryUntil ?? 0)
       ? getDoorPursuitGoal(this, this._doorTarget, world, buildings, time) : null;
@@ -591,7 +649,12 @@ export class Robot {
       clearEnemyCombatState(this);
     }
 
-    if (shouldEnemyChase(this, dist, chaseRange, canSee)) {
+    const chasing = shouldEnemyChase(this, dist, chaseRange, canSee);
+    if (isZombieType(this.type)) {
+      this._updateDodge(time, chasing && direct && dist <= 26
+        && dist > this.meleeRange + player.radius + 0.5);
+    }
+    if (chasing) {
       this.chasing = true;
       this.angle = Math.atan2(dx, dz);
 

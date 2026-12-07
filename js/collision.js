@@ -182,3 +182,21 @@ export function isSprintAnimSpeed(actualSpeed, walkSpeed, sprintSpeed, blend = S
   if (actualSpeed <= 0.01 || sprintSpeed <= walkSpeed) return false;
   return actualSpeed >= walkSpeed + (sprintSpeed - walkSpeed) * blend;
 }
+
+export function windowVaultLanding(world, window, actor, occupants) {
+  if (!window.windowOpen) return null;
+  const obstacle = window.windowObstacle;
+  const shape = actor.getMoveCollider();
+  const feet = actor.z + shape.zOff;
+  const side = Math.sign(window.windowVertical ? actor.x - obstacle.x : feet - obstacle.z) || 1;
+  const x = window.windowVertical ? obstacle.x - side * (obstacle.halfW + shape.radius + 0.2) : obstacle.x;
+  const landingFeet = window.windowVertical ? obstacle.z : obstacle.z - side * (obstacle.halfH + shape.radius + 0.2);
+  const z = landingFeet - shape.zOff;
+  if (world.checkCollisionShape(x, z, shape)
+    || world.segmentBlocked(actor.x, feet, x, landingFeet, 0.08, false, null,
+      { solidTrace: true, ignoreObstacle: obstacle })
+    || occupants.some(other => other !== actor && other.alive
+      && Math.hypot(other.x - x, other.z + other.getMoveCollider().zOff - landingFeet)
+        < shape.radius + entityPushRadius(other))) return null;
+  return { x, z, side };
+}

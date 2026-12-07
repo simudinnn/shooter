@@ -440,7 +440,8 @@ export class RaidBase {
     });
     const sort = root.querySelector('#raid-stash-sort');
     this.pixelLabel(sort, 'Sort stash');
-    const sortModes = [['cash', 'Value'], ['type', 'Type'], ['amount', 'Quantity']];
+    const sortModes = [['cash', 'Value'], ['type', 'Type'], ['amount', 'Quantity'], ['rarity', 'Rarity']];
+    const rarityRank = { common: 0, uncommon: 1, rare: 2 };
     let sortIndex = -1;
     sort.addEventListener('click', () => {
       const nextIndex = (sortIndex + 1) % sortModes.length;
@@ -453,6 +454,10 @@ export class RaidBase {
       entries.sort(({item: a}, {item: b}) => {
         if (mode === 'cash') return value(b) - value(a);
         if (mode === 'amount') return amount(b) - amount(a);
+        if (mode === 'rarity') {
+          const rarityOrder = rarityRank[itemTextRarity(b)] - rarityRank[itemTextRarity(a)];
+          if (rarityOrder) return rarityOrder;
+        }
         return a.kind.localeCompare(b.kind) || getItemDisplayName(a).localeCompare(getItemDisplayName(b));
       });
       next.stash = entries.map(({item}) => {
@@ -708,7 +713,8 @@ export class RaidBase {
         if (this.station === tab.dataset.station) return;
         this.station = tab.dataset.station;
         this.catalogSelection = null;
-        this.render();
+        this.closeSelection();
+        this.renderStation();
         const panel = root.querySelector(`[data-base-panel="${this.station}"]`);
         if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
           panel.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'translateY(0)' }],
@@ -736,6 +742,13 @@ export class RaidBase {
     }, 15_000);
     this.setStatus(message);
     this.render();
+    if (entering) {
+      const warmShop = () => {
+        if (!this.root.classList.contains('hidden') && this.station === 'deploy' && !this.deployDialog.open) this.renderShop();
+      };
+      if (window.requestIdleCallback) window.requestIdleCallback(warmShop);
+      else setTimeout(warmShop, 150);
+    }
   }
 
   hide() {
@@ -890,6 +903,11 @@ export class RaidBase {
     this.pixelLabel(this.root.querySelector('#raid-extract-count'), `Extracts: ${profile.extractions}`);
     this.pixelLabel(this.root.querySelector('#raid-loss-count'), `Lost raids: ${profile.losses}`);
     this.pixelLabel(this.root.querySelector('#raid-cash'), `${profile.cash.toLocaleString()}`);
+    this.renderStation();
+  }
+
+  renderStation() {
+    this.hideItemName();
     for (const tab of this.root.querySelectorAll('[data-station]')) {
       tab.setAttribute('aria-pressed', String(tab.dataset.station === this.station));
     }
@@ -1702,9 +1720,8 @@ export class RaidBase {
     }
   }
 
-  updateFeaturedShopTimers() {
+  updateFeaturedShopTimers(rotation = featuredShopWindow()) {
     if (this.station !== 'shop' || this.root.classList.contains('hidden')) return;
-    const rotation = featuredShopWindow();
     if (this.featuredEndsAt !== rotation.endsAt) {
       if (String(this.catalogSelection).startsWith('featured-')) this.closeSelection();
       this.renderShop();
@@ -1727,10 +1744,19 @@ export class RaidBase {
 
   renderShop() {
     const grid = this.root.querySelector('#raid-shop');
-    grid.replaceChildren();
+    const rotation = featuredShopWindow();
+    const catalogKey = JSON.stringify([
+      rotation.endsAt,
+      baseTier(this.profile, 'shop'),
+      this.profile.shopBlueprints ?? [],
+    ]);
+    if (this.shopCatalogKey === catalogKey && this.catalogSelection == null) {
+      this.updateFeaturedShopTimers(rotation);
+      return;
+    }
+    const fragment = document.createDocumentFragment();
     const entries = SHOP.map((offer, index) => ({ offer, index }));
     entries.sort((a,b)=>catalogCategory(a.offer.item)-catalogCategory(b.offer.item)||Number(!shopOfferUnlocked(this.profile,a.offer))-Number(!shopOfferUnlocked(this.profile,b.offer))||a.offer.price-b.offer.price);
-    const rotation = featuredShopWindow();
     this.featuredEndsAt = rotation.endsAt;
     const heading = document.createElement('h3');
     heading.className = 'raid-catalog-heading raid-featured-heading';
@@ -1751,13 +1777,14 @@ export class RaidBase {
     for (let i = 0; i < 8; i++) clock.append(document.createElement('span'));
     timer.append(clock);
     heading.append(title, timer);
-    grid.append(heading);
+    fragment.append(heading);
     const featured = rotation.offers.map((offer, index) => ({ offer, index: 'featured-' + index, temporary: true }));
     let previousCategory = null;
+    let restoreSelection;
     for (const { offer, index, temporary } of [...featured, ...entries]) {
       if (!temporary) {
         const category = catalogCategory(offer.item);
-        if (category !== previousCategory) this.appendCatalogHeading(grid, category);
+        if (category !== previousCategory) this.appendCatalogHeading(fragment, category);
         previousCategory = category;
       }
       const unlocked = temporary || shopOfferUnlocked(this.profile, offer);
@@ -1819,10 +1846,13 @@ export class RaidBase {
       this.pixelLabel(amount, offer.price.toLocaleString());
       priceTag.append(amount, cash);
       card.append(priceTag);
-      grid.append(card);
-      if (index === this.catalogSelection) select(slot, true);
+      fragment.append(card);
+      if (index === this.catalogSelection) restoreSelection = () => select(slot, true);
     }
-    this.updateFeaturedShopTimers();
+    grid.replaceChildren(fragment);
+    this.shopCatalogKey = catalogKey;
+    restoreSelection?.();
+    this.updateFeaturedShopTimers(rotation);
   }
 
   appendCatalogHeading(grid, category) {
@@ -1836,7 +1866,9 @@ export class RaidBase {
     const title = document.createElement('h2');
     const rarity = itemTextRarity(item);
     title.dataset.rarity = rarity;
-    this.pixelLabel(title, getItemDisplayName(item), 260, ITEM_TEXT_COLORS[rarity]);
+    const name = getItemDisplayName(item);
+    title.setAttribute('aria-label', name);
+    setElementWrappedPixelText(title, name, 185, PIXEL_TEXT_SCALE_SM, { fillColor: ITEM_TEXT_COLORS[rarity] });
     const description = detail instanceof HTMLElement ? detail : document.createElement('p');
     if (typeof detail === 'string') this.pixelLabel(description, detail || getItemDescription(item), 250);
     else for (const line of description.querySelectorAll('p')) {

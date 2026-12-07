@@ -971,7 +971,7 @@ export class InventoryUI {
     const actions = this._contextMenuEl.querySelector('.inv-context-actions');
     const maxTextW = Math.max(120, Math.min(this.game.mobile ? 326 : 410, (this._contextMenuEl.offsetWidth || (this.game.mobile ? 280 : 420)) - 28));
     title.dataset.rarity = itemTextRarity(item);
-    setElementWrappedPixelText(title, getItemDisplayName(item), maxTextW, PIXEL_TEXT_SCALE, { fillColor: ITEM_TEXT_COLORS[title.dataset.rarity] });
+    setElementWrappedPixelText(title, getItemDisplayName(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE : PIXEL_TEXT_SCALE + 1, { fillColor: ITEM_TEXT_COLORS[title.dataset.rarity] });
     setElementWrappedPixelText(desc, this._contextDetailText(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
     actions.innerHTML = '';
     if((container==='item'||container==='chest')&&isContainer(item)){

@@ -47,7 +47,7 @@ import {
 } from './buildingGen.js';
 import { chestSpriteName, getItemDisplayName, getItemIconSrc, rollChestLoot } from './loot.js';
 import { SpriteBank, gunAimTransform, gunPivotHoldOffset, getReloadPoseBlend, getReloadHoldScreenX, getMeleeHoldPose, getHandHoldPose, getWalkSheet, getWalkAnim, getEnemyBodySheet, getEnemyBodyAnim, velToSpriteAngle, getPlayerSheet, getPlayerAnim, getPlayerFlipX, getPlayerBounceY, getPlayerIdleBreathY, getWalkBounceY, resolveFlipX, isMovingForward, CHAR_NATIVE_PX, CHARACTER_SIZE_RATIO, getEnemyNativePx, getEnemyDrawScale, spriteFeetOffset, PARTICLE_FX_NATIVE_PX, getParticleFxSprite, getParticleFxAnim } from './sprites.js';
-import { collectCollisionTargets, moveWithEntityCollision, applyApproachPush, updateLocomotion, isSprintAnimSpeed, entityPushRadius } from './collision.js';
+import { collectCollisionTargets, moveWithEntityCollision, applyApproachPush, updateLocomotion, isSprintAnimSpeed, entityPushRadius, windowVaultLanding } from './collision.js';
 import { drawCollisionDebug } from './collisionDebug.js';
 import { createBulletCasing, createBloodSplatter, createRobotHitSparks, createRobotSmoke, createRobotFire, createRobotDeathFx, PARTICLE_SIZE_UNIT } from './particles.js';
 import { VirtualJoystick } from './joystick.js';
@@ -223,7 +223,6 @@ class Game {
       inventory: document.getElementById('inventory'),
       loadingScreen: document.getElementById('loading-screen'),
       loadingBarFill: document.getElementById('loading-bar-fill'),
-      loadingStatus: document.getElementById('loading-status'),
       spawnCurtain: document.getElementById('spawn-curtain'),
       spawnCurtainStatus: document.getElementById('spawn-curtain-status'),
     };
@@ -263,9 +262,6 @@ class Game {
     this._setPixelText(document.getElementById('reload-label'), 'Reloading', T);
     this._setPixelText(this.el.spawnCurtainStatus, 'Entering the ruins...', T);
     this._setPixelText(document.querySelector('.ammo-sep'), '/', T);
-    if (this.el.loadingStatus?.textContent.trim()) {
-      this._setPixelText(this.el.loadingStatus, this.el.loadingStatus.textContent.trim(), T);
-    }
   }
 
   _showPauseMenu() {
@@ -404,8 +400,10 @@ class Game {
     await this._paintLoadingProgress(0.8, 'Loading sounds');
     await this.audio.init();
     await this._paintLoadingProgress(1, 'Opening Safe Zone');
-    this._openSavedBase();
-    this._hideLoadingScreen();
+    await this._fadeToSafeZone(() => {
+      this._openSavedBase();
+      this._hideLoadingScreen();
+    });
   }
 
   _showLoadingScreen() {
@@ -429,7 +427,25 @@ class Game {
     const pct = Math.max(0, Math.min(1, fraction)) * 100;
     if (this.el.loadingBarFill) this.el.loadingBarFill.style.width = `${pct}%`;
     this.el.loadingBarFill?.parentElement.setAttribute('aria-valuenow', String(Math.round(pct)));
-    if (message && this.el.loadingStatus) this._setPixelText(this.el.loadingStatus, message, PIXEL_TEXT_SCALE);
+    if (message) this.el.loadingBarFill?.parentElement.setAttribute('aria-valuetext', message);
+  }
+
+  async _fadeToSafeZone(showSafeZone) {
+    const curtain = document.getElementById('safe-zone-fade');
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
+    curtain.classList.add('visible');
+    try {
+      await curtain.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration, easing: 'ease-in', fill: 'forwards',
+      }).finished;
+      showSafeZone();
+      await curtain.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: duration * 1.5, easing: 'ease-out', fill: 'forwards',
+      }).finished;
+    } finally {
+      curtain.classList.remove('visible');
+      curtain.getAnimations().forEach(animation => animation.cancel());
+    }
   }
 
   _isSpawnRevealActive() {
@@ -823,10 +839,14 @@ class Game {
     if (!saved) notes.push('Save failed. Progress is available for this session only.');
     setLabel('#raid-result-note', notes.filter(Boolean).join(' / '));
     const button = summary.querySelector('#raid-result-continue');
-    button.onclick = () => {
+    button.disabled = false;
+    button.onclick = async () => {
+      button.disabled = true;
       this.audio.stopLose();
-      summary.classList.add('hidden');
-      this._showRaidBase(next, onContinue?.() ?? '');
+      await this._fadeToSafeZone(() => {
+        summary.classList.add('hidden');
+        this._showRaidBase(next, onContinue?.() ?? '');
+      });
     };
     summary.classList.remove('hidden');
     button.focus({ preventScroll: true });
@@ -2546,35 +2566,19 @@ class Game {
         if (Math.abs(point.x - this.mouse.sx) > TILE * PPU * 0.55
           || Math.abs(point.y - this.mouse.sy) > TILE * PPU * 0.55) continue;
       }
+      if (!windowVaultLanding(this.world, window, this.player, this.robots)) continue;
       nearest = window;
       distance = gap;
     }
     return nearest;
   }
 
-  _windowLanding(window, side) {
-    const player = this.player;
-    const obstacle = window.windowObstacle;
-    const shape = player.getMoveCollider();
-    const x = window.windowVertical ? obstacle.x - side * (obstacle.halfW + shape.radius + 0.2) : obstacle.x;
-    const feet = window.windowVertical ? obstacle.z : obstacle.z - side * (obstacle.halfH + shape.radius + 0.2);
-    const z = feet - shape.zOff;
-    if (this.world.checkCollisionShape(x, z, shape)
-      || this.world.segmentBlocked(player.x, npcCollisionZ(player), x, feet, 0.08, false, null,
-        { solidTrace: true, ignoreObstacle: obstacle })
-      || this.robots.some(robot => robot.alive && Math.hypot(robot.x - x, npcCollisionZ(robot) - feet) < shape.radius + entityPushRadius(robot))) return null;
-    return { x, z };
-  }
-
   _tryVaultWindow(window) {
     if (!window?.windowOpen || this._pendingVault || this.inventoryUI.pendingHeal || this.inventoryUI.pendingChest
       || this._panelOpen() || this._isSpawnRevealActive()) return false;
-    const obstacle = window.windowObstacle;
-    const side = Math.sign(window.windowVertical ? this.player.x - obstacle.x : npcCollisionZ(this.player) - obstacle.z) || 1;
-    if (!this._windowLanding(window, side)) {
-      this.items.setPickupMsg('Clear the other side of the window.', { error: true });
-      return true;
-    }
+    const landing = windowVaultLanding(this.world, window, this.player, this.robots);
+    if (!landing) return false;
+    const { side } = landing;
     const duration = 0.7;
     this._pendingVault = { window, side, duration, remaining: duration };
     this.mouseDown = false;
@@ -2592,8 +2596,8 @@ class Game {
     }
     if ((vault.remaining -= dt) > 0) return;
     this._pendingVault = null;
-    const landing = this._windowLanding(vault.window, vault.side);
-    if (!landing) return;
+    const landing = windowVaultLanding(this.world, vault.window, this.player, this.robots);
+    if (!landing || landing.side !== vault.side) return;
     this.player.x = landing.x;
     this.player.z = landing.z;
     this._toolPositions.delete(this.player);
