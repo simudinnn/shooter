@@ -202,7 +202,8 @@ function featuredShopWindow(now = Date.now()) {
     return { endsAt: +start, offers: [] };
   }
   const day = Math.floor(Date.UTC(start.getFullYear(), start.getMonth(), start.getDate()) / 86400000);
-  const offers = Array.from({ length: 3 }, (_, index) => FEATURED_SHOP[(day * 3 + index) % FEATURED_SHOP.length]);
+  const offerCount = 5;
+  const offers = Array.from({ length: offerCount }, (_, index) => FEATURED_SHOP[(day * offerCount + index) % FEATURED_SHOP.length]);
   return { endsAt: +end, offers };
 }
 
@@ -805,14 +806,17 @@ export class RaidBase {
     else setElementPixelText(element, label, PIXEL_TEXT_SCALE_SM, options);
   }
 
-  setStatus(message) {
+  setStatus(message, transaction = false) {
     if (!message) return;
     const notice = this.deployDialog.open ? this.dialogStatus : this.status;
-    this.pixelLabel(notice, message, 280);
+    this.pixelLabel(notice, message, 280, transaction ? '#ffb10b' : undefined);
     this.statusAnimation?.cancel();
+    const pop = transaction && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.statusAnimation = notice.animate(
-      [{ opacity: 0, translate: '-50% 6px' }, { opacity: 1, translate: '-50% 0', offset: 0.12 },
-        { opacity: 1, translate: '-50% -4px', offset: 0.72 }, { opacity: 0, translate: '-50% -18px' }],
+      [{ opacity: 0, translate: '-50% 6px', scale: pop ? 0.86 : 1 },
+        { opacity: 1, translate: '-50% 0', scale: pop ? 1.08 : 1, offset: 0.12 },
+        { opacity: 1, translate: '-50% -4px', scale: 1, offset: 0.72 },
+        { opacity: 0, translate: '-50% -18px', scale: 1 }],
       { duration: 1800, easing: 'ease-out' });
     this.statusAnimation.onfinish = () => this.pixelLabel(notice, '');
   }
@@ -1605,7 +1609,16 @@ export class RaidBase {
       };
       const committed = raid ? change(slider.valueAsNumber, report)
         : this.transact((next, player) => change(next, player, slider.valueAsNumber), report);
-      if (committed) {dialog.dataset.committed='true';dialog.close();}
+      if (committed) {
+        dialog.dataset.committed = 'true';
+        dialog.close();
+        if (action === 'Sell' && !raid) {
+          const cash = batchItems
+            ? batchItems.reduce((total, entry) => total + getSellPrice(entry) * (entry.amount ?? 1), 0)
+            : getSellPrice(item) * slider.valueAsNumber;
+          this.setStatus(`+${cash.toLocaleString()} Cash`, true);
+        }
+      }
     }, repairUnavailable));
     controls.lastElementChild.classList.add('ui-action-red');
     dialog.append(preview);
@@ -1783,7 +1796,7 @@ export class RaidBase {
           }, undefined, 'shop')) return;
           event.currentTarget.disabled = this.profile.cash < offer.price;
           this.playUi('buy');
-          this.setStatus(`+${offer.item.amount ?? 1} ${getItemDisplayName({ ...offer.item, amount: 1 })}`);
+          this.setStatus(`+${offer.item.amount ?? 1} ${getItemDisplayName({ ...offer.item, amount: 1 })}`, true);
           if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
             this.root.querySelector('.raid-base-balance').animate(
               [{ transform: 'scale(1)' }, { transform: 'scale(1.12)', color: '#f5ce86' }, { transform: 'scale(1)' }],

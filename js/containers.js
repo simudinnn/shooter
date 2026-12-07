@@ -11,15 +11,15 @@ const MILITARY_AMMO = Object.keys(AMMO_BOX_AMOUNTS);
 const EQUIPMENT_BY_TIER = [
   ['backpack_1', 'vest', 'hunting_vest'],
   ['backpack2', 'hunting_vest', 'police_vest'],
-  ['backpack2', 'hunting_vest', 'police_vest'],
+  ['backpack3', 'military_vest', 'police_vest'],
 ];
 const ARCHIVE_BY_TIER = [
   ['phone', 'phone', 'jewlery'],
-  ['jewlery', 'laptop', 'blueprint'],
+  ['jewlery', 'laptop', 'jewlery'],
   ['jewlery', 'laptop', 'laptop'],
 ];
 const INDUSTRIAL_BY_TIER = [
-  ['electrical_comp', 'electrical_trans', 'repair_kit'],
+  ['electrical_comp', 'electrical_trans', 'fuel'],
   ['electrical_trans', 'electrical_trans', 'generator'],
   ['electrical_trans', 'generator', 'military_comp'],
 ];
@@ -39,26 +39,26 @@ export function containerLoot(item) {
   switch (item.key) {
     case 'equipment_pack':
       rewards = [
-        { kind: 'equipment', key: tier === 3 && Math.random() < 0.15 ? pick(['backpack3', 'military_vest']) : pick(EQUIPMENT_BY_TIER[tier - 1]), durability: 78 + Math.floor(Math.random() * 23) },
+        { kind: 'equipment', key: pick(EQUIPMENT_BY_TIER[tier - 1]), durability: 78 + Math.floor(Math.random() * 23) },
         { kind: 'consumable', key: 'medkit', amount: tier === 3 ? 2 : 1 },
       ];
       break;
     case 'military_pack':
       rewards = [
         material('military_comp'),
-        material(pick(MILITARY_AMMO.slice(tier === 1 ? 0 : 1)), tier === 3 ? 2 : 1),
+        material(pick(tier === 3 ? Object.keys(SPECIAL_AMMO_BOXES) : MILITARY_AMMO.slice(tier === 1 ? 0 : 1)), tier === 3 ? 2 : 1),
       ];
       break;
     case 'archive_pack':
       rewards = [
         material(pick(ARCHIVE_BY_TIER[tier - 1]), tier === 1 ? 2 : 1),
-        material('cash', [30, 65, 110][tier - 1] + Math.floor(Math.random() * 21)),
+        material('cash', [55, 95, 155][tier - 1] + Math.floor(Math.random() * 21)),
       ];
       break;
     case 'industrial_pack':
       rewards = [
         material(pick(INDUSTRIAL_BY_TIER[tier - 1]), tier === 1 ? 2 : 1),
-        material(tier === 3 ? 'upgrade_kit' : 'repair_kit', tier === 1 ? 1 : 2),
+        material('cash', [65, 110, 180][tier - 1]),
       ];
       break;
     default:
@@ -73,10 +73,10 @@ export function containerLoot(item) {
     rewards.push({ kind: 'weapon', key: pick(guns), ammo: 0, durability: 75 + Math.floor(Math.random() * 26) });
   } else if (tier > 1) {
     const bonus = {
-      equipment_pack: material(tier === 3 ? 'radar' : 'sewing_kit'),
+      equipment_pack: tier === 3 ? material('radar') : { kind: 'consumable', key: 'armor_plate', amount: 1 },
       military_pack: { ...material('keycard'), tier: tier - 1 },
-      archive_pack: tier === 3 ? material('jewlery') : material('key'),
-      industrial_pack: material(tier === 3 ? 'electrical_trans' : 'electrical_comp', tier === 3 ? 1 : 2),
+      archive_pack: tier === 3 ? { ...material('keycard'), tier: 3 } : material('key'),
+      industrial_pack: material('radar'),
     };
     rewards.push(bonus[item.key] ?? material('cash', 30));
   }

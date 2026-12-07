@@ -47,9 +47,7 @@ export const CHEST_VARIANTS = ['chest_wood', 'chest_metal', 'chest_rust', 'chest
 /** Crafting materials that chests can roll. */
 export const CHEST_MATERIAL_KEYS = MATERIAL_KEYS.filter((key) => !key.endsWith('_kit'));
 
-export const CHEST_KIT_KEYS = ['repair_kit', 'sewing_kit', 'upgrade_kit'];
-
-const CHEST_LOOT_KEYS = [...CHEST_MATERIAL_KEYS, ...CHEST_KIT_KEYS];
+const CHEST_LOOT_KEYS = CHEST_MATERIAL_KEYS;
 
 export const LOOT_EMPTY_WEIGHT = 1600;
 
@@ -62,6 +60,8 @@ const RARITY_WEIGHT = {
 
 const VALUABLE_LOOT_MULTIPLIERS = {
   book: 1.35,
+  key: 5,
+  keycard: 3,
   phone: 3.4,
   jewlery: 6,
   laptop: 8,
@@ -73,7 +73,6 @@ const VALUABLE_LOOT_MULTIPLIERS = {
 function materialLootWeight(entry) {
   const base = RARITY_WEIGHT[entry.rarity] ?? 1;
   const { key } = entry;
-  if (key.endsWith('_kit')) return base * 0.35;
   if (key === 'blueprint' || key === 'cash') return base;
   return base * (VALUABLE_LOOT_MULTIPLIERS[key] ?? (BASIC_MATERIAL_KEYS.includes(key) ? 0.3 : 0.75));
 }
@@ -306,7 +305,7 @@ export function rollChestLootSlot() {
  */
 export function rollWeightedLootSlot(allowedKeys) {
   const pool = allowedKeys
-    .filter((key) => MATERIAL_KEYS.includes(key))
+    .filter((key) => CHEST_MATERIAL_KEYS.includes(key))
     .map((key) => LOOT_ENTRY_BY_KEY[key])
     .filter(Boolean);
   if (!pool.length) return null;
@@ -347,7 +346,7 @@ export function rollChestLoot(variant = 'chest_wood') {
     slots[i] = rollChestLootSlot();
   }
   if (variant==='chest_crate') {
-    const valuable=()=>({kind:'material',key:['electrical_comp','phone','electrical_trans','fuel','industrial_pack','repair_kit','sewing_kit'][Math.floor(Math.random()*7)],amount:1});
+    const valuable=()=>({kind:'material',key:['electrical_comp','phone','electrical_trans','fuel','industrial_pack','laptop','keycard'][Math.floor(Math.random()*7)],amount:1});
     slots[0]=Math.random()<0.06?resolveBlueprint({kind:'material',key:'blueprint',amount:1}):valuable();slots[1]=rollChestBandageItem();slots[2]=Math.random()<0.5?rollChestAmmoItem():valuable();
   }
   if (['chest_military','chest_millitary'].includes(variant)) {
@@ -364,7 +363,7 @@ export function rollChestLoot(variant = 'chest_wood') {
       slots[1] = { kind: 'material', key: keys[Math.floor(Math.random() * keys.length)], amount: 1 };
     }
     slots[2]={kind:'material',key:'military_pack',tier:Math.random()<0.12?3:Math.random()<0.55?2:1,amount:1};
-    slots[3]=Math.random()<0.5?{kind:'consumable',key:'medkit',amount:1}:{kind:'material',key:Math.random()<0.3?'repair_kit':'electrical_comp',amount:1};
+    slots[3]=Math.random()<0.5?{kind:'consumable',key:'medkit',amount:1}:{kind:'material',key:Math.random()<0.3?'keycard':'electrical_comp',amount:1};
   }
   return slots;
 }
@@ -545,4 +544,4 @@ export function itemTextRarity(item) {
     || (isTieredItem(item) && packTier(item) === 2)) return 'uncommon';
   return 'common';
 }
-export const ITEM_TEXT_COLORS = { common: '#edbd5b', uncommon: '#c99afa', rare: '#f07470' };
+export const ITEM_TEXT_COLORS = { common: '#ffb10b', uncommon: '#9e2ef4', rare: '#d92121' };

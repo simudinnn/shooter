@@ -324,7 +324,13 @@ export class Robot {
   _chaseMove(dt, player, world, robots, buildings, time) {
     const prevX = this.x;
     const prevZ = this.z;
-    const doorGoal=isZombieType(this.type)?this._doorGoal:this.type==='raider'&&world.raidMap?getDoorPursuitGoal(this,{x:player.x,z:entityFeetZ(player)},world,buildings,time,1):null;
+    const targetFeet = { x: player.x, z: entityFeetZ(player) };
+    const direct = isZombieType(this.type) ? this._directHuntTarget === player && this.searchPhase !== 'investigate'
+      : this.type === 'raider' && !world.segmentBlocked(this.x, entityFeetZ(this), targetFeet.x, targetFeet.z,
+        this.getMoveCollider().radius, false, null, { solidTrace: true });
+    const doorGoal = direct ? { x: player.x, z: player.z, kind: 'target' }
+      : isZombieType(this.type) ? this._doorGoal
+      : this.type === 'raider' && world.raidMap ? getDoorPursuitGoal(this, targetFeet, world, buildings, time, 1) : null;
     const nav = updateChaseNav(this, player, world, buildings, time, dt,doorGoal);
     if (nav.forget) {
       resetNavPlan(ensureNavState(this));
@@ -383,7 +389,7 @@ export class Robot {
       this.walkPhase += dt * walkRate;
     }
     if (isZombieType(this.type) && this.moving) {
-      if (Math.abs(dx) > 0.001) this._flipX = dx < 0;
+      if (Math.abs(dx) > Math.max(0.001, Math.hypot(dx, dz) * 0.18)) this._flipX = dx < 0;
     } else {
       this._flipX = resolveFlipX(this.angle, this._flipX ?? false);
     }
@@ -573,10 +579,15 @@ export class Robot {
 
     this._doorNow=time;
     if(canSee){this._doorMemoryUntil=time+14;this._doorTarget={x:player.x,z:entityFeetZ(player)};}
-    this._doorGoal=(this.chasing||this.aggroByHit||canSee)&&time<(this._doorMemoryUntil??0)
-      ?getDoorPursuitGoal(this,this._doorTarget,world,buildings,time):null;
-    const search = advanceEnemySearchPhase(this, canSee, dt, player, buildings);
-    if (search.forget) {
+    const direct = canSee && !world.segmentBlocked(this.x, entityFeetZ(this), player.x, entityFeetZ(player),
+      this.getMoveCollider().radius, false, null, { solidTrace: true });
+    this._directHuntTarget = direct ? player : null;
+    this._doorGoal = !direct && (this.chasing || this.aggroByHit || canSee) && time < (this._doorMemoryUntil ?? 0)
+      ? getDoorPursuitGoal(this, this._doorTarget, world, buildings, time) : null;
+    if (direct) {
+      this.searchPhase = 'chase';
+      this.searchTimer = 0;
+    } else if (advanceEnemySearchPhase(this, canSee, dt, player, buildings).forget) {
       clearEnemyCombatState(this);
     }
 
@@ -868,7 +879,7 @@ export class Raider extends Robot {
     this.loot = [];
     this.lootTarget = chest;
     this.guardPost = { x, z };
-    this.guardLookTimer = 0.8 + Math.random() * 2;
+    this.guardLookTimer = 0.35 + Math.random() * 0.85;
     this.guardPatrol = null;
     this.fireCooldown = 0.6;
     this.lootCooldown = 0;
@@ -996,7 +1007,9 @@ export class Raider extends Robot {
       const weapon = melee;
       this.angle = Math.atan2(target.x - this.x, target.z - this.z);
       if (range > weapon.range) {
-        if (Math.hypot(target.x - this.guardPost.x, target.z - this.guardPost.z) < TILE * 5) this._runToward(dt, target, world, robots, buildings, time);
+        if (target === player || Math.hypot(target.x - this.guardPost.x, target.z - this.guardPost.z) < TILE * 5) {
+          this._runToward(dt, target, world, robots, buildings, time);
+        }
       }
       else if (attackReady && this.fireCooldown === 0) this.fireCooldown = attack(this, this.angle, target);
     } else if (target) {
@@ -1012,9 +1025,12 @@ export class Raider extends Robot {
       const cos = Math.cos(this.angle);
       const dodge = this.dodgeCooldown === 0 ? this._incomingShotDodge(bullets) : null;
       if (dodge) this.dodgeCooldown = 0.95;
-      if (dodge || (range < 11 && Math.hypot(this.x - this.guardPost.x, this.z - this.guardPost.z) < TILE * 3)) this._move(dt, world, player, robots,
-        dodge?.x ?? (sin * forward + cos * this.strafeSide),
-        dodge?.z ?? (cos * forward - sin * this.strafeSide), dodge ? 0.95 : 0.75, { buildings });
+      if (dodge) this._move(dt, world, player, robots, dodge.x, dodge.z, 0.95, { buildings });
+      else if (target === player && range > 14) this._runToward(dt, target, world, robots, buildings, time, 0.85);
+      else if (range < 11 && Math.hypot(this.x - this.guardPost.x, this.z - this.guardPost.z) < TILE * 3) {
+        this._move(dt, world, player, robots, sin * forward + cos * this.strafeSide,
+          cos * forward - sin * this.strafeSide, 0.75, { buildings });
+      }
       if (attackReady && this.ammo > 0 && this.fireCooldown === 0) {
         this.fireCooldown = attack(this, this.angle, target);
         this.ammo--;
@@ -1046,7 +1062,7 @@ export class Raider extends Robot {
         return;
       }
       this.guardPatrol = null;
-      this.guardLookTimer = 0.7 + Math.random() * 1.5;
+      this.guardLookTimer = 0.4 + Math.random() * 1.15;
     }
     this.guardLookTimer -= dt;
     if (this.guardLookTimer > 0) return;

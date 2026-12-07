@@ -1682,7 +1682,7 @@ class Game {
       const stickMag = Math.hypot(this.touchMove.x, this.touchMove.z);
       const usingStick = stickMag > MOBILE_STICK_DEADZONE;
 
-      const heavyTool = healing || this.heldThrowable?.key === 'gas_bottle' || this.heldThrowable?.key === 'barbed_wire';
+      const heavyTool = healing || this.player.getWeapon()?.reloading || this.heldThrowable?.key === 'gas_bottle' || this.heldThrowable?.key === 'barbed_wire';
       const sprintInput = !heavyTool && this._isShiftHeld();
       const wantsMove = moveX !== 0 || moveZ !== 0;
       const playerPrevX = this.player.x;
@@ -2340,7 +2340,7 @@ class Game {
     }
     const weapon = WEAPONS[raider.weaponKey];
     raider.shotFlashUntil = time + 0.075;
-    const aim = gunAimTransform(angle);
+    const aim = gunAimTransform(angle, raider._flipX);
     const hold = GUN_HOLD_OFFSET + gunPivotHoldOffset(aim.angle);
     const gunZ = raider.z + Math.cos(angle) * hold;
     this.particles.push(...createBulletCasing(
@@ -2349,7 +2349,9 @@ class Game {
     ));
     const bloom = Math.min(0.24, (raider.shotBloom ?? 0) + (weapon.automatic ? 0.045 : 0.08));
     raider.shotBloom = bloom;
-    const shot = { ...weapon, damage: weapon.damage * (weapon.automatic ? 0.38 : 0.55), spread: Math.max(0.26, weapon.spread) + bloom };
+    const zombieTarget = isZombieType(target?.type);
+    const spread = zombieTarget ? Math.max(0.09, weapon.spread) + bloom * 0.35 : Math.max(0.26, weapon.spread) + bloom;
+    const shot = { ...weapon, damage: weapon.damage * (weapon.automatic ? 0.38 : 0.55), spread };
     for (let i = 0; i < weapon.pellets; i++) {
       const bullet = this.bullets.spawn(raider.x, raider.z, angle, shot, false, this.world);
       if (bullet) {
@@ -3782,14 +3784,14 @@ class Game {
       if (robot.type === 'raider') {
         const z = this._feetSortZ(robot.x, robot.z, CHAR_NATIVE_PX, SPRITE_PLAYER);
         const point = this._entityToScreen(robot.x, robot.z);
-        const flip = Math.sin(robot.angle) < 0;
+        const flip = robot._flipX ?? false;
         addCharacterShadow(point, CHAR_NATIVE_PX, SPRITE_PLAYER);
         drawList.push({ z, sortBias: SORT_ENTITY, bakedShade: bakedShade(robot.x, npcCollisionZ(robot)), draw: () => {
           this.sprites.draw(ctx, getPlayerSheet(robot, robot.renderMoving), point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0,
             getPlayerAnim(robot, dropDrawTime, robot.renderMoving), true);
           const gun = WEAPONS[robot.weaponKey];
           if (gun) {
-            const aim = gunAimTransform(robot.angle);
+            const aim = gunAimTransform(robot.angle, flip);
             const reach = (GUN_HOLD_OFFSET + gunPivotHoldOffset(aim.angle)) * PPU;
             const elapsed = gun.reloadTime - robot.reloadLeft;
             const blend = robot.reloadLeft > 0 ? Math.min(1, elapsed / 0.18, robot.reloadLeft / 0.18) : 0;
@@ -4270,6 +4272,7 @@ class Game {
     if (!this.mobile) return;
     const p = this.player;
     this._syncMobileFireIcon(p);
+    document.getElementById('mb-reload').hidden = !p?.getWeapon() || Boolean(this.heldThrowable);
     this._setMobileSlotBtn('mb-hand-0', p?.getHandSlotItem(0), '1');
     this._setMobileSlotBtn('mb-hand-1', p?.getHandSlotItem(1), '2');
     document.getElementById('mb-hand-0')?.classList.toggle('mb-active', p?.activeHandSlot === 0);

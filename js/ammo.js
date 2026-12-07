@@ -28,7 +28,7 @@ export const AMMO_TYPE_KEYS = Object.keys(AMMO_TYPES).filter(type => !SPECIAL_AM
 export const WEAPON_AMMO_TYPE = {
   glock: 'pistol',
   uzi: 'pistol',
-  revolver: 'rifle',
+  revolver: 'sniper',
   famas: 'rifle',
   fal: 'rifle',
   m16: 'rifle',

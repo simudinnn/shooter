@@ -6092,3 +6092,45 @@ body:not(.mobile-ui) :is(.pack-rewards-dialog[open], #raid-settings[open])::back
   background-image: url('assets/ui/actions/space.png');
 }
 #interact-prompt[data-action="space"] .raid-action-prompt-icon { width: 36px; }
+
+
+/* Reserve the reload column when the action is unavailable. */
+#mobile-controls #mb-reload[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body.mobile-ui #pause-menu {
+  box-sizing: border-box;
+  padding: var(--mobile-safe-top) var(--mobile-safe-right) var(--mobile-safe-bottom) var(--mobile-safe-left);
+}
+body.mobile-ui #pause-menu .menu-frame {
+  width: min(100%, 960px);
+  max-height: 100%;
+}
+body.mobile-ui #overlay #raid-settings {
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes raid-panel-popup {
+    from { opacity: 0; scale: 0.96; translate: 0 7px; }
+    to { opacity: 1; scale: 1; translate: 0 0; }
+  }
+  @keyframes pack-reward-reveal {
+    from { opacity: 0; scale: 0.94; translate: 0 10px; }
+    to { opacity: 1; scale: 1; translate: 0 0; }
+  }
+  :is(dialog[open], #pause-menu:not(.hidden) .menu-frame, #raid-results:not(.hidden) .raid-result-content,
+      .inv-context-menu:not(.hidden), .inv-tooltip.visible, #raid-base .raid-item-name.visible) {
+    animation: raid-panel-popup 200ms cubic-bezier(.2,.72,.3,1) both;
+  }
+  #inventory.open :is(#inventory-panel, #chest-panel:not(.hidden), #craft-panel:not(.hidden)) {
+    animation: raid-panel-popup 190ms cubic-bezier(.2,.72,.3,1) both;
+  }
+  .pack-rewards-dialog[open] li {
+    animation: pack-reward-reveal 260ms ease-out var(--pack-reveal-delay, 0ms) both;
+  }
+}

@@ -845,7 +845,8 @@ export class Player {
     }
     const inMag = Math.max(0, Math.floor(item.ammo ?? 0));
     if (inMag <= 0) return { ok: false, taken: 0 };
-    const ammoType = item.loadedAmmoType ?? getWeaponAmmoType(item.key);
+    const family = getWeaponAmmoType(item.key);
+    const ammoType = ammoFamily(item.loadedAmmoType) === family ? item.loadedAmmoType : family;
     const stored = this.addAmmoToInventory(ammoType, inMag);
     if (stored <= 0) return { ok: false, taken: 0 };
     item.ammo = inMag - stored;
