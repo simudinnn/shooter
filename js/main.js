@@ -3908,7 +3908,7 @@ class Game {
       this.sprites.draw(ctx, playerSheet, s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
       const [vest, backpack] = this.player.equipmentSlots;
       if (backpack) this.sprites.draw(ctx, playerSheet + (backpack.key === 'backpack_1' ? '_backpack1' : '_' + backpack.key), s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
-      if (vest) this.sprites.draw(ctx, playerSheet + (vest.key === 'hunting_vest' ? '_hunting_vest' : '_vest'), s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
+      if (vest) this.sprites.draw(ctx, playerSheet + '_' + vest.key, s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
     }});
     const gunClip = insideBuilding ? buildingGunClipBounds(insideBuilding)
       : this.world.getGunClipBounds?.(playerX, playerSortZ, playerSortZ + Math.cos(this.player.angle) * TILE);
