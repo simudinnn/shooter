@@ -633,6 +633,7 @@ export class InventoryUI {
 
   _canDropOnHand(handIndex) {
     const data = this._dragItemData();
+    if (data?.kind === 'ammo') return this.game.player?.getHandSlotItem(handIndex)?.kind === 'weapon';
     return !!(data && (data.kind === 'weapon' || data.kind === 'melee' || isAccessItem(data))
       && canEquipHand(handIndex, data)
       && (data.kind !== 'weapon' || WEAPONS[data.key])
@@ -1032,6 +1033,7 @@ export class InventoryUI {
             const handItem = player.getHandSlotItem(handIndex);
             const result = player.takeLoadedAmmoFromWeapon(handItem);
             if (result.ok) {
+              player.restoreHandSlot(handIndex, handItem);
               this.game.items.setPickupMsg(`+${result.taken} ammo`);
               this.game.audio.pickup();
             }
@@ -1860,16 +1862,23 @@ export class InventoryUI {
       if (!player.isItemSlotUnlocked(index)) return;
       const data = player.itemSlots[index];
       if (!data) return;
-      if (data.kind === 'weapon' || data.kind === 'melee') {
-        if (!this.chestMode || !this.chest) return;
-        this._shiftInventorySlotToChest(index);
-        return;
-      }
       if (this.chestMode && this.chest) {
         this._shiftInventorySlotToChest(index);
         return;
       }
-      if (this._useConsumable(player, index)) this.render();
+      if (data.kind === 'weapon') {
+        this._contextEquipWeapon(index, container);
+        return;
+      }
+      if (data.kind === 'melee') {
+        this._contextEquipMelee(index, container);
+        return;
+      }
+      const equipmentIndex = equipmentSlotFor(data);
+      if (equipmentIndex >= 0 && player.equipEquipmentFromInventory(index, equipmentIndex)) {
+        this.game.audio?.inventoryEquip();
+        this.render();
+      } else if (this._useConsumable(player, index)) this.render();
       return;
     }
 
@@ -2050,6 +2059,29 @@ export class InventoryUI {
       chest: this.chest ? structuredClone(this.chest.slots) : null,
     };
 
+    if (moved && e.type === 'pointerup' && dropTarget && stashedItem?.kind === 'ammo') {
+      const zone = dropTarget.classList.contains('inv-chest-slot') ? 'chest' : dropTarget.dataset.dropZone;
+      const index = Number(dropTarget.dataset.slotIndex);
+      const hand = this._handIndexFromZone(zone);
+      const gun = this._itemForContainer(zone, index, player);
+      if (gun?.kind === 'weapon') {
+        const count = hand === player.activeHandSlot && player.weapon?.reloading
+          ? 0 : player.loadAmmoIntoWeapon(gun, stashedItem);
+        this._restoreDragItem();
+        if (count) {
+          const slots = fromType === 'chest' ? this.chest.slots : player.itemSlots;
+          const source = slots[fromIndex];
+          slots[fromIndex] = source.amount > count ? { ...source, amount: source.amount - count } : null;
+          if (hand >= 0) player.restoreHandSlot(hand, gun);
+          this.game.audio?.inventoryPlace();
+        }
+        this.drag = null;
+        this._skipClick = true;
+        this.render();
+        return;
+      }
+    }
+
     const dropCell=dropTarget?.dataset.storageCell;
     if(stashedItem && dropCell!=null) stashedItem.storageCell=Number(dropCell);
     if (moved && dropTarget && stashedItem) {
@@ -2194,40 +2226,12 @@ export class InventoryUI {
     this._bindContextMenu(slot, 'item', index);
     this._bindStackDoubleClick(slot, 'item', index, data);
 
-    if (data.kind === 'weapon') {
-      slot.addEventListener('click', (e) => {
-        if (this._skipClick) { this._skipClick = false; return; }
-        if (!this._isShiftClick(e)) return;
-        if (!this.chestMode) return;
-        if (!this.chest) return;
-        e.preventDefault();
-        this._shiftInventorySlotToChest(index);
-      });
-    } else if (data.kind === 'melee') {
-      slot.addEventListener('click', (e) => {
-        if (this._skipClick) { this._skipClick = false; return; }
-        if (!this._isShiftClick(e)) return;
-        if (!this.chestMode) return;
-        if (!this.chest) return;
-        e.preventDefault();
-        this._shiftInventorySlotToChest(index);
-      });
-    } else {
-      slot.addEventListener('click', (e) => {
-        if (this._skipClick) { this._skipClick = false; return; }
-        if (!this._isShiftClick(e)) return;
-
-        // When chest UI is open, shift-click is strictly a transfer.
-        if (this.chestMode && this.chest) {
-          e.preventDefault();
-          this._shiftInventorySlotToChest(index);
-          return;
-        }
-
-        // Otherwise, shift-click may consume (bandage only; ammo returns false).
-        if (this._useConsumable(player, index)) this.render();
-      });
-    }
+    slot.addEventListener('click', (e) => {
+      if (this._skipClick) { this._skipClick = false; return; }
+      if (!this._isShiftClick(e)) return;
+      e.preventDefault();
+      this._runShiftClick('item', index);
+    });
   }
 
   _takeAllLoot() {

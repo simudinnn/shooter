@@ -838,6 +838,20 @@ export class Player {
     return result;
   }
 
+  loadAmmoIntoWeapon(item, ammo) {
+    const config = item?.kind === 'weapon' ? WEAPONS[item.key] : null;
+    const family = config && getWeaponAmmoType(item.key);
+    if (!config || ammo?.kind !== 'ammo' || ammoFamily(ammo.ammoType) !== family) return 0;
+    const loaded = Math.max(0, Math.floor(item.ammo ?? 0));
+    const loadedType = ammoFamily(item.loadedAmmoType) === family ? item.loadedAmmoType : family;
+    if (loaded && loadedType !== ammo.ammoType) return 0;
+    const count = Math.max(0, Math.min(config.magSize - loaded, Math.floor(ammo.amount ?? 0)));
+    if (!count) return 0;
+    item.ammo = loaded + count;
+    item.loadedAmmoType = ammo.ammoType;
+    return count;
+  }
+
   /** Unload a stored gun's magazine into inventory ammo stacks. */
   takeLoadedAmmoFromWeapon(item) {
     if (!item || item.kind !== 'weapon' || !WEAPONS[item.key]) {

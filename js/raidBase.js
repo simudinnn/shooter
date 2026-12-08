@@ -65,7 +65,7 @@ export function getSellPrice(item) {
   const price = economy.sellPrices[item.kind]?.[item.kind==='ammo'?item.ammoType:item.kind==='bandage'?'bandage':item.key]
     ?? (item.kind === 'weapon' && DISPLAY_ONLY_GUNS[item.key] ? DISPLAY_ONLY_GUNS[item.key].price * 0.35 : undefined);
   if (item.key === 'cash' && item.kind === 'material') return 1;
-  if (item.kind === 'material') return roundSellPrice(0.6 * (price ?? economy.economy.materialSellCash) * (isTieredItem(item) ? [0, 0.6, 1, 1.7][packTier(item)] : 1));
+  if (item.kind === 'material') return roundSellPrice(0.6 * (price ?? economy.economy.materialSellCash) * (isPack(item) ? [0, 0.6, 1.5, 2.5][packTier(item)] : isTieredItem(item) ? [0, 0.6, 1, 1.7][packTier(item)] : 1));
   return price ? roundSellPrice(0.6 * price * itemDurability(item) / MAX_DURABILITY) : 0;
 }
 const XP_PER_LEVEL = 300;
@@ -585,6 +585,7 @@ export class RaidBase {
       }
     };
     applyVolume();
+    musicVolume.addEventListener('pointerup', () => this.startMusic(true));
     for (const [slider, key, legacy] of [[musicVolume, 'raid-music-volume', 'raid-base-music'], [soundVolume, 'raid-effects-volume', 'raid-sound-effects']]) {
       this.styleSlider(slider);
       slider.addEventListener('input', () => {
@@ -764,7 +765,7 @@ export class RaidBase {
 
   startMusic(fromInteraction = false) {
     if (this.music.muted || this.root.classList.contains('hidden')) return;
-    if (fromInteraction && !this.musicGain && !matchMedia('(pointer: coarse)').matches && !(navigator.maxTouchPoints > 0)) {
+    if (fromInteraction && !this.musicGain) {
       const Context = window.AudioContext || window.webkitAudioContext;
       if (Context) {
         const context = this.audioContext ??= new Context();
@@ -1069,6 +1070,13 @@ export class RaidBase {
       const item = read(from);
       if(item && from.rotated!=null) item.rotated=from.rotated;
       const displaced = read(to);
+      if (item?.kind === 'ammo' && displaced?.kind === 'weapon') {
+        const count = player.loadAmmoIntoWeapon(displaced, item);
+        if (!count) return 'Cannot load this ammo into that magazine.';
+        slots(from)[from.index] = item.amount > count ? { ...item, amount: item.amount - count } : null;
+        if (to.key === 'handSlots') player.restoreHandSlot(to.index, displaced);
+        return;
+      }
       if(item && to.cell!=null && (!to.key || to.key==='itemSlots')) item.storageCell=Number(to.cell);
       if(displaced) delete displaced.storageCell;
       const accepts = ({ source, key, index }, entry) => {
@@ -1339,6 +1347,7 @@ export class RaidBase {
         detail.append(description);
         if (item.kind === 'material' && item.key === 'blueprint') actions.push(['Study', () => this.studyBlueprint('stash', index)]);
         if (isContainer(item)) actions.push(['Open',()=>this.openStoredContainer('stash',index)]);
+        this.addTakeAmmoAction(item, actions, 'stash', null, index);
         this.addRepairAction(item, actions, (next) => next.stash[index]);
         this.addRecycleAction(item, actions, (next, player, quantity) => recycleAtBase(next, player, index, quantity));
         this.addSplitAction(item, actions, (next, amount) => {
@@ -1419,6 +1428,7 @@ export class RaidBase {
 
   inspectKit(item, key, index, anchor) {
     const actions = [];
+    this.addTakeAmmoAction(item, actions, 'kit', key, index);
     if(key==='itemSlots'&&itemWidth(item)>1)actions.push(['Rotate',()=>this.transact((next,player)=>{player.itemSlots[index].rotated=!player.itemSlots[index].rotated;})]);
     const detail = document.createElement('div');
     const description = document.createElement('p');
@@ -1460,6 +1470,17 @@ export class RaidBase {
       if (!storeInStash(next, player, player.drainLockedInventory())) return 'Not enough stash space.';
     });
     this.inspect(item, actions, detail, anchor);
+  }
+
+  addTakeAmmoAction(item, actions, source, key, index) {
+    if (item.kind !== 'weapon' || !(item.ammo > 0)) return;
+    actions.push(['Take ammo', () => this.transact((next, player) => {
+      const inventory = source === 'stash' ? stashInventory(next, player) : player;
+      const gun = key === 'handSlots' ? player.getHandSlotItem(index) : inventory.itemSlots[index];
+      if (!inventory.takeLoadedAmmoFromWeapon(gun).ok) return 'No room for ammo.';
+      if (key === 'handSlots') player.restoreHandSlot(index, gun);
+      if (source === 'stash') next.stash = inventory.itemSlots;
+    }, undefined, true)]);
   }
 
   addRepairAction(item, actions, getItem, equip = null) {

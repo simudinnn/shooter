@@ -22,6 +22,21 @@ const PLAYER_ASSET_PATHS = {
   player_idle: 'assets/player/idle.png',
   player_walk: 'assets/player/walk.png',
   player_run: 'assets/player/run.png',
+  player_idle_backpack1: 'assets/player/idle_backpack1.png',
+  player_walk_backpack1: 'assets/player/walk_backpack1.png',
+  player_run_backpack1: 'assets/player/run_backpack1.png',
+  player_idle_vest: 'assets/player/idle_vest.png',
+  player_walk_vest: 'assets/player/walk_vest.png',
+  player_run_vest: 'assets/player/run_vest.png',
+  player_idle_backpack2: 'assets/player/idle_backpack2.png',
+  player_walk_backpack2: 'assets/player/walk_backpack2.png',
+  player_run_backpack2: 'assets/player/run_backpack2.png',
+  player_idle_backpack3: 'assets/player/idle_backpack3.png',
+  player_walk_backpack3: 'assets/player/walk_backpack3.png',
+  player_run_backpack3: 'assets/player/run_backpack3.png',
+  player_idle_hunting_vest: 'assets/player/idle_hunting_vest.png',
+  player_walk_hunting_vest: 'assets/player/walk_hunting_vest.png',
+  player_run_hunting_vest: 'assets/player/run_hunting_vest.png',
 };
 
 export const RAIDER_SPRITE_VARIANTS = [1, 2, 3];
@@ -360,8 +375,10 @@ function getAnimSpec(name) {
     }
   }
   const raiderState = /^raider_(idle|walk|run)[1-3]$/.exec(name)?.[1];
-  const spec = SPRITE_ANIM.sheets[raiderState ? `player_${raiderState}` : name] || {};
-  if (raiderState || /^player_(idle|walk|run)$/.test(name) || /^(?:spider|spitter)(?:_walk|_run|_dead)?$/.test(name) || /^zombie_dead[1-3]$/.test(name)) {
+  const playerState = /^player_(idle|walk|run)(?:_(?:backpack[1-3]|hunting_vest|vest))?$/.exec(name)?.[1];
+  const state = playerState ?? raiderState;
+  const spec = SPRITE_ANIM.sheets[state ? `player_${state}` : name] || {};
+  if (state || /^(?:spider|spitter)(?:_walk|_run|_dead)?$/.test(name) || /^zombie_dead[1-3]$/.test(name)) {
     return { ...spec, frameW: CHAR_NATIVE_PX, frameH: CHAR_NATIVE_PX };
   }
   return spec;

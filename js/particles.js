@@ -166,7 +166,7 @@ export function createBloodSplatter(x, z, fromX, fromZ, damage, groundDropPx = D
 
   const particles = [];
 
-  const count = Math.min(8, 2 + Math.floor(damage / 10));
+  const count = Math.min(26, 3 + Math.floor(Math.max(0, damage) / 5));
 
   const dx = x - fromX;
 

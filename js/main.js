@@ -2406,14 +2406,19 @@ class Game {
         if (playerCredit) {this.raiderKills++;if(this.player.raidStats)this.player.raidStats.extractedRaiderKills=(this.player.raidStats.extractedRaiderKills??0)+1;}
         const weapon = WEAPONS[robot.weaponKey];
         const loot = [
-          ...robot.loot.filter(item=>item&&Math.random()<0.15),
-          ...(Math.random() < 0.05 ? [{
+          ...robot.loot.filter(item=>item&&Math.random()<0.45),
+          ...(Math.random() < 0.13 ? [{
             kind: weapon ? 'weapon' : 'melee', key: robot.weaponKey, durability: 45 + Math.floor(Math.random() * 31),
             ...(weapon && { ammo: robot.ammo }),
           }] : []),
-          ...(robot.bandages>0&&Math.random()<0.08?[{kind:'consumable',key:'bandage',amount:1}]:[]),
-          ...(weapon&&Math.random()<0.08?[{kind:'ammo',ammoType:getWeaponAmmoType(robot.weaponKey),amount:Math.min(4,robot.ammo??0)}].filter(item=>item.amount>0):[]),
+          ...(robot.bandages>0&&Math.random()<0.28?[{kind:'consumable',key:'bandage',amount:1}]:[]),
+          ...(weapon&&Math.random()<0.35?[{kind:'ammo',ammoType:getWeaponAmmoType(robot.weaponKey),amount:Math.min(12,robot.ammo??0)}].filter(item=>item.amount>0):[]),
         ];
+        const suppliesRoll = Math.random();
+        if (suppliesRoll < 0.12) loot.push({ kind: 'material', key: 'key', amount: 1 });
+        else if (suppliesRoll < 0.24) loot.push({ kind: 'consumable', key: 'armor_plate', amount: 1 });
+        else if (suppliesRoll < 0.38) loot.push({ kind: 'throwable', key: 'molotov', amount: 1 });
+        else if (suppliesRoll < 0.7) loot.push({ kind: 'material', key: 'cash', amount: 12 + Math.floor(Math.random() * 29) });
         for (const item of loot) this.groundDrops.dropAt(robot.x, robot.z, item, null, { preserve: true });
         const index = this.robots.indexOf(robot);
         if (index >= 0) this.robots.splice(index, 1);
@@ -3901,6 +3906,9 @@ class Game {
     drawList.push({ z: playerSortZ, sortBias: SORT_ENTITY, bakedShade: playerShade, draw: () => {
       const s = this._entityToScreen(this.player.x, this.player.z);
       this.sprites.draw(ctx, playerSheet, s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
+      const [vest, backpack] = this.player.equipmentSlots;
+      if (backpack) this.sprites.draw(ctx, playerSheet + (backpack.key === 'backpack_1' ? '_backpack1' : '_' + backpack.key), s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
+      if (vest) this.sprites.draw(ctx, playerSheet + (vest.key === 'hunting_vest' ? '_hunting_vest' : '_vest'), s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
     }});
     const gunClip = insideBuilding ? buildingGunClipBounds(insideBuilding)
       : this.world.getGunClipBounds?.(playerX, playerSortZ, playerSortZ + Math.cos(this.player.angle) * TILE);
@@ -4199,22 +4207,14 @@ class Game {
         canvas.height = source.height;
         const tint = canvas.getContext('2d');
         tint.drawImage(source, 0, 0);
-        tint.globalCompositeOperation = 'source-in';
-        // Repeat the pixel font's stepped highlight and shade in each frame.
-        const frameSize = source.width;
-        for (let y = 0; y + frameSize <= source.height; y += frameSize) {
-          const gradient = tint.createLinearGradient(0, y, 0, y + frameSize);
-          gradient.addColorStop(0, '#fff1be');
-          gradient.addColorStop(0.35, '#fff1be');
-          gradient.addColorStop(0.35, '#edbd5b');
-          gradient.addColorStop(0.62, '#edbd5b');
-          gradient.addColorStop(0.62, '#b47c2b');
-          gradient.addColorStop(0.82, '#b47c2b');
-          gradient.addColorStop(0.82, '#79501e');
-          gradient.addColorStop(1, '#79501e');
-          tint.fillStyle = gradient;
-          tint.fillRect(0, y, frameSize, frameSize);
+        const pixels = tint.getImageData(0, 0, canvas.width, canvas.height);
+        for (let i = 0; i < pixels.data.length; i += 4) {
+          const shade = pixels.data[i] / 255;
+          pixels.data[i] = 237 * shade;
+          pixels.data[i + 1] = 189 * shade;
+          pixels.data[i + 2] = 91 * shade;
         }
+        tint.putImageData(pixels, 0, 0);
         this._goldActionCircle = canvas;
       }
       const sprite = this._goldActionCircle;
