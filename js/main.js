@@ -54,7 +54,7 @@ import { createBulletCasing, createBloodSplatter, createRobotHitSparks, createRo
 import { VirtualJoystick } from './joystick.js';
 import { InventoryUI, INV_CURSOR_SRC } from './inventory.js';
 import { getWeaponAmmoType, AMMO_TYPES } from './ammo.js';
-import { DayNightCycle, applyNightOverlay } from './dayNight.js';
+import { DayNightCycle } from './dayNight.js';
 import { getWorldBoundsWorld } from './highwayGen.js';
 import { followMovingAxis, worldToScreen, camPixelsFromPlayer, drawPixelEllipseShadow, PPU, INTERNAL_W, INTERNAL_H, RENDER_SCALE } from './renderConfig.js';
 import {
@@ -1506,7 +1506,6 @@ class Game {
     this._toolPositions = new WeakMap();
     this._radarNextUpdate=0;
     this.dayNight = new DayNightCycle();
-    if (raidKit) this.dayNight.timeMinutes = Math.floor(Math.random() * 24 * 60);
     this._interactHighlight = null;
 
     if (raidMap) {
@@ -1926,6 +1925,11 @@ class Game {
           || !hasCombatSight(this.world, robot, raider)) continue;
         target = raider;
         targetRange = distance;
+      }
+      const burning = robot.burn;
+      if (robot.alive && burning && time < burning.until && time >= burning.nextFlame) {
+        this.particles.push(...createRobotFire(robot.x, robot.z, robot.radius * 0.65));
+        burning.nextFlame = time + 0.08 + Math.random() * 0.15;
       }
       if (robot.burn?.ticks && time >= robot.burn.nextTick) {
         const burn = robot.burn;
@@ -3000,8 +3004,8 @@ class Game {
           const firstPierce = effect === 'rifle_ap' && !bullet.pierced;
           if (effect === 'pistol_hollowtip') robot.ammoSlowUntil = time + 2;
           if (effect === 'shotgun_dragonbreath') {
-            robot.burn ??= { ticks: 0 };
-            if (!robot.burn.ticks) robot.burn = { ticks: 4, nextTick: time + 0.5, x: fromX, z: fromZ };
+            const burn = robot.burn?.ticks ? robot.burn : { nextTick: time + 0.5, nextFlame: time };
+            robot.burn = { ...burn, ticks: 4, until: time + 2, x: fromX, z: fromZ };
           }
           const multiplier = effect === 'pistol_hollowtip' || firstPierce ? 1.25 : 1;
           this._damageRobot(robot, bullet.damage * multiplier, fromX, fromZ, bullet, bullet.fromPlayer);
@@ -3380,7 +3384,6 @@ class Game {
     let ctx = this.ctx;
     const drawShadows = (this._shadowSetting ??= document.getElementById('raid-shadows-enabled'))?.checked ?? true;
     const drawTime = now / 1000;
-    const nightFactor = this.dayNight?.getNightFactor() ?? 0;
     this._syncCamPixels();
     ctx.resetTransform();
     ctx.globalAlpha = 1;
@@ -4170,7 +4173,6 @@ class Game {
     }
     this._drawPlayerCooldown(ctx, drawTime);
 
-    applyNightOverlay(ctx, INTERNAL_W, INTERNAL_H, nightFactor);
     if (this._interactHighlight && !this.paused && !this._panelOpen()) {
       const { x, z, halfW, halfH, offsetX = 0, offsetY = 0 } = this._interactHighlight;
       const point = this._worldToScreen(x, z);
