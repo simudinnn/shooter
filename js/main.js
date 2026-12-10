@@ -2828,9 +2828,9 @@ class Game {
     ctx.restore();
   }
 
-  _tryStartReload(time) {
+  _tryStartReload(time, ammoType) {
     if (this.player.isMeleeActive() || this._pendingVault || this.inventoryUI.pendingHeal?.player === this.player) return;
-    const result = this.player.startReload(time);
+    const result = this.player.startReload(time, ammoType);
     if (!result) return;
     if (result.error) { this.items.setPickupMsg(result.error, { error: true }); return; }
     if (result.cancelled) return;

@@ -976,7 +976,7 @@ export class RaidBase {
 
   _initBatchSelection(){
     if(this.batchSelection)return;this.batchSelection=new Map();
-    bindTouchSelection(this.root,{
+    this.exitTouchSelection = bindTouchSelection(this.root,{
       enabled:()=>document.body.classList.contains('mobile-ui')&&!this.root.classList.contains('hidden'),
       resolve:target=>{const slot=target.closest('.raid-base-slot'),p=this.slotPositions.get(slot);if(!p||(p.key&&p.key!=='itemSlots'))return null;const container=p.source==='stash'?'stash':'kit';const item=container==='stash'?this.profile.stash[p.index]:this.profile.kit.itemSlots[p.index];return item?{slot,container,index:p.index}:null;},
       clear:()=>{this.batchSelection.clear();this._syncBatchSelection();},
@@ -1031,7 +1031,8 @@ export class RaidBase {
       for(const {position:p,item:expected} of selected){const slots=p.container==='stash'?next.stash:player.itemSlots,item=slots[p.index];if(!item||item.kind!==expected.kind||item.key!==expected.key||item.ammoType!==expected.ammoType||(item.amount??1)!==(expected.amount??1))return 'The selected items changed. Select them again.';cash+=getSellPrice(item)*(item.amount??1);slots[p.index]=null;}
       next.cash+=cash;next.sellCash=(next.sellCash??0)+cash;
     },null,null,selected.map(entry=>entry.item));
-    dialog.addEventListener('close',()=>{if(dialog.dataset.committed){this.batchSelection.clear();this._syncBatchSelection();}},{once:true});
+    if (document.body.classList.contains('mobile-ui')) this.exitTouchSelection();
+    else dialog.addEventListener('close',()=>{if(dialog.dataset.committed){this.batchSelection.clear();this._syncBatchSelection();}},{once:true});
   }
 
   transferItem(source, key, index) {
@@ -1901,7 +1902,12 @@ export class RaidBase {
       icon.className = 'weapon-tooltip-ammo';
       icon.src = ammoSpritePath(ammoType);
       icon.alt = ammoType + ' ammo';
-      description.append(icon);
+      const requirement = document.createElement('span');
+      requirement.className = 'weapon-tooltip-ammo-row';
+      const label = createPixelTextImg('Required ammo:', PIXEL_TEXT_SCALE_SM);
+      label.alt = 'Required ammo:';
+      requirement.append(label, icon);
+      description.append(requirement);
     }
     title.className = 'inv-context-title';
     description.classList.add('inv-context-desc');

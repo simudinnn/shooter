@@ -1628,7 +1628,7 @@ export class Player {
     return true;
   }
 
-  startReload(time) {
+  startReload(time, ammoType = this.getPreferredAmmoType()) {
     if (this.isMeleeActive() || !this.weaponKey) return false;
     if (!this.weapon) return false;
     const w = this.weapon;
@@ -1639,8 +1639,9 @@ export class Player {
       }
       return false;
     }
-    const preferred = this.getPreferredAmmoType();
-    if (!preferred) return false;
+    const preferred = ammoType;
+    if (!preferred || ammoFamily(preferred) !== getWeaponAmmoType(this.weaponKey)
+      || this.countInventoryAmmo(preferred) <= 0) return false;
     if (preferred !== w.loadedAmmoType) {
       const backup = this.itemSlots.map(item => item ? { ...item } : item);
       if (this.addAmmoToInventory(w.loadedAmmoType, w.ammo) !== w.ammo) {

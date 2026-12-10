@@ -14,6 +14,7 @@ import { mergeMaterialStacks, MATERIAL_STACK_MAX, materialStackMax, materialItem
 import {
   AMMO_STACK_MAX,
   ammoSpritePath,
+  ammoFamily,
   getWeaponAmmoType,
   BANDAGE_STACK_MAX,
   ammoItemsMatch,
@@ -918,7 +919,7 @@ export class InventoryUI {
 
   _positionContextMenu(anchorEl) {
     if (!this._contextMenuEl || !anchorEl) return;
-    const overlap = 6;
+    const overlap = this.game.mobile ? -4 : 6;
     const slotRect = anchorEl.getBoundingClientRect();
     this._contextMenuEl.style.visibility = 'hidden';
     const viewport = window.visualViewport;
@@ -937,7 +938,18 @@ export class InventoryUI {
     if (left + menuRect.width > maxX) {
       left = slotRect.left - menuRect.width + overlap;
     }
-    top = Math.max(minY, Math.min(top, maxY - menuRect.height));
+    if (this.game.mobile && (left < minX || left + menuRect.width > maxX)) {
+      const above = Math.max(0, slotRect.top - minY - 4);
+      const below = Math.max(0, maxY - slotRect.bottom - 4);
+      const useBelow = below >= Math.min(above, menuRect.height);
+      const room = useBelow ? below : above;
+      if (room >= 40) {
+        this._contextMenuEl.style.maxHeight = room + 'px';
+        top = useBelow ? slotRect.bottom + 4 : slotRect.top - Math.min(room, menuRect.height) - 4;
+        left = slotRect.left;
+      }
+    }
+    top = Math.max(minY, Math.min(top, maxY - this._contextMenuEl.offsetHeight));
     left = Math.max(minX, Math.min(left, maxX - menuRect.width));
 
     this._contextMenuEl.style.left = `${left}px`;
@@ -984,7 +996,12 @@ export class InventoryUI {
       icon.className = 'weapon-tooltip-ammo';
       icon.src = ammoSpritePath(ammoType);
       icon.alt = ammoType + ' ammo';
-      desc.append(icon);
+      const requirement = document.createElement('span');
+      requirement.className = 'weapon-tooltip-ammo-row';
+      const label = createPixelTextImg('Required ammo:', this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
+      label.alt = 'Required ammo:';
+      requirement.append(label, icon);
+      desc.append(requirement);
     }
     actions.innerHTML = '';
     if((container==='item'||container==='chest')&&isContainer(item)){
@@ -1368,20 +1385,6 @@ export class InventoryUI {
           } else this._runShiftClick(container, index);
           return;
         }
-        // Leave the slot unobstructed until the second-tap window closes.
-        this._hideContextMenu();
-        const firstTap = this._quickTap;
-        const x = e.clientX;
-        const y = e.clientY;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setTimeout(() => {
-          if (this._quickTap !== firstTap || !this.open || !slot.isConnected) return;
-          this._quickTap = null;
-          this._showContextMenu({ clientX: x, clientY: y }, container, index, slot);
-          this._contextPinned = true;
-        }, 400);
-        return;
       }
       e.preventDefault();e.stopImmediatePropagation();this.selectedSlot=null;this.selectedChestSlot=null;
       this._showContextMenu(e,container,index,slot);this._contextPinned=true;
@@ -2108,18 +2111,28 @@ export class InventoryUI {
       const hand = this._handIndexFromZone(zone);
       const gun = this._itemForContainer(zone, index, player);
       if (gun?.kind === 'weapon') {
-        const count = hand === player.activeHandSlot && player.weapon?.reloading
-          ? 0 : player.loadAmmoIntoWeapon(gun, stashedItem);
         this._restoreDragItem();
-        if (count) {
-          const slots = fromType === 'chest' ? this.chest.slots : player.itemSlots;
-          const source = slots[fromIndex];
-          slots[fromIndex] = source.amount > count ? { ...source, amount: source.amount - count } : null;
-          if (hand >= 0) player.restoreHandSlot(hand, gun);
-          this.game.audio?.inventoryPlace();
-        }
         this.drag = null;
         this._skipClick = true;
+        const ammoType = stashedItem.ammoType;
+        if (ammoFamily(ammoType) === getWeaponAmmoType(gun.key) && !player.weapon?.reloading) {
+          if (fromType === 'chest') {
+            const result = player.tryLootItem(this.chest.slots[fromIndex]);
+            if (result.ok) this.chest.slots[fromIndex] = result.remainder;
+          }
+          if (player.countInventoryAmmo(ammoType) > 0) {
+            const target = hand >= 0 ? hand : player._preferredHandSlotForItem(gun);
+            const equipped = hand >= 0 || (zone === 'chest'
+              ? player.equipWeaponFromChest(this.chest.slots, index, gun, target)
+              : player.equipIntoHandSlot(target, gun, index));
+            if (equipped) {
+              player.setActiveHandSlot(target);
+              this.close();
+              this.game._tryStartReload(performance.now() / 1000, ammoType);
+              return;
+            }
+          }
+        }
         this.render();
         return;
       }

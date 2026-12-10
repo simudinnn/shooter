@@ -6234,3 +6234,11 @@ body.mobile-ui :is(#mobile-controls button, #mb-pause) { box-shadow: none !impor
   object-fit: contain;
   margin-top: 4px;
 }
+
+.weapon-tooltip-ammo-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.weapon-tooltip-ammo-row > .weapon-tooltip-ammo { flex: 0 0 26px; margin: 0; }

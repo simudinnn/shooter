@@ -38,4 +38,10 @@ export function bindTouchSelection(root, { enabled, resolve, toggle, clear, canc
       event.preventDefault();event.stopImmediatePropagation();suppressed=null;
     }
   },true);
+  return () => {
+    stop();
+    suppressed = null;
+    selectionMode = false;
+    clear();
+  };
 }
