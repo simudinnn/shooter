@@ -950,6 +950,10 @@ export class Raider extends Robot {
     this.fleeUntil = 0;
     this.bandages = 2;
     this.lastCombatSight = null;
+    const vests = [null, 'vest', 'hunting_vest', 'police_vest', 'military_vest'];
+    const packs = [null, 'backpack1', 'backpack2', 'backpack3'];
+    this.vestSprite = vests[Math.floor(Math.random() * vests.length)];
+    this.backpackSprite = packs[Math.floor(Math.random() * packs.length)];
     this.loot = [];
     this.lootTarget = chest;
     this.guardPost = { x, z };

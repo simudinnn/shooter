@@ -63,9 +63,9 @@ export class DayNightCycle {
 export function applyNightOverlay(ctx, w, h, nightFactor) {
   if (nightFactor <= 0.01) return;
   ctx.save();
-  ctx.fillStyle = `rgba(0, 1, 6, ${nightFactor * 0.78})`;
+  ctx.fillStyle = `rgba(0, 1, 6, ${nightFactor * 0.48})`;
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = `rgba(18, 24, 38, ${nightFactor * 0.1})`;
+  ctx.fillStyle = `rgba(18, 24, 38, ${nightFactor * 0.07})`;
   ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }

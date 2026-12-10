@@ -2784,19 +2784,12 @@ body.game-active.mobile-ui .inv-combine-btn {
   white-space: nowrap;
 }
 
-#raid-extract-hud:empty {
+#raid-extract-hud:has(#raid-hatch-status:empty) {
   display: none;
 }
 
 body.mobile-ui #raid-extract-hud {
   top: max(8px, calc(env(safe-area-inset-top) + 6px));
-}
-#raid-extract-distance { min-width: 13ch; }
-#raid-hatch-direction {
-  width: 12px;
-  height: 12px;
-  background: #e6b558;
-  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
 }
 #raid-hatch-status:empty { display: none; }
 #raid-results {
@@ -6179,3 +6172,65 @@ body:not(.mobile-ui) .inv-context-menu button:is(.inv-context-btn, .ui-slice-but
   scale: 1.24;
 }
 
+
+body.game-active :is(#health-bar-wrap, #armor-bar-wrap) {
+  border: solid transparent;
+  border-width: 0;
+  border-radius: 0;
+  border-image: url('assets/ui/healthbar_bg_3slice.png') 0 2 fill stretch;
+  border-image-width: 0 8px;
+  image-rendering: pixelated;
+  background: none;
+  box-shadow: none;
+}
+body.game-active #health-bar-wrap::after { content: none; }
+.hud-meter-row {
+  --hud-meter-width: max(45px, calc(100% - 44px));
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.hud-meter-row.hidden { display: none; }
+body.game-active .hud-meter-row #health-bar-wrap { flex: 0 0 var(--hud-meter-width); height: 25px; }
+body.game-active #armor-meter-row { margin-top: 3px; }
+body.game-active .hud-meter-row #armor-bar-wrap {
+  flex: 0 0 calc(var(--hud-meter-width) / 2);
+  width: auto;
+  height: 15px;
+  margin-top: 0;
+}
+.hud-meter-row :is(#health-text, #armor-text) {
+  position: static;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+.hud-meter-row .inv-pixel-text-img { image-rendering: pixelated; }
+body.game-active :is(#health-bar, #armor-bar) {
+  box-sizing: border-box;
+  min-width: 0;
+  border: solid transparent;
+  border-width: 0;
+  background: none;
+  box-shadow: none;
+  border-image: url('assets/ui/healthbar_fill_3slice.png') 0 2 fill stretch;
+  border-image-width: 0 8px;
+  image-rendering: pixelated;
+}
+body.game-active #armor-bar { border-image-source: url('assets/ui/armor_fill_3slice.png'); }
+body.game-active #health-bar.infected {
+  background: none;
+  box-shadow: none;
+  filter: hue-rotate(32deg) saturate(1.35);
+}
+body.game-active :is(#health-bar, #armor-bar)[style*="width: 0%"] { visibility: hidden; }
+body.mobile-ui :is(#mobile-controls button, #mb-pause) { box-shadow: none !important; }
+#mb-quick-use[hidden] { display: none !important; }
+.weapon-tooltip-ammo {
+  display: block;
+  width: 26px;
+  height: 26px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  margin-top: 4px;
+}

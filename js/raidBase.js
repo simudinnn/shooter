@@ -1,4 +1,4 @@
-import { SPECIAL_AMMO_BOXES } from './ammo.js';
+import { SPECIAL_AMMO_BOXES, ammoSpritePath, getWeaponAmmoType } from './ammo.js';
 import { showPackRewards } from './packRewards.js';
 import { blueprintOnlyWeapon, resolveBlueprint, DISPLAY_ONLY_GUNS, BLUEPRINT_SUPPLIES, blueprintUnlockId } from './blueprints.js';
 import { bindTouchSelection } from './touchSelection.js';
@@ -1894,6 +1894,14 @@ export class RaidBase {
     if (typeof detail === 'string') this.pixelLabel(description, detail || getItemDescription(item), 250);
     else for (const line of description.querySelectorAll('p')) {
       if (line.textContent) this.pixelLabel(line, line.textContent, 250);
+    }
+    if (item.kind === 'weapon' && WEAPONS[item.key]) {
+      const ammoType = getWeaponAmmoType(item.key);
+      const icon = document.createElement('img');
+      icon.className = 'weapon-tooltip-ammo';
+      icon.src = ammoSpritePath(ammoType);
+      icon.alt = ammoType + ' ammo';
+      description.append(icon);
     }
     title.className = 'inv-context-title';
     description.classList.add('inv-context-desc');

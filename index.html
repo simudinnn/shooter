@@ -185,18 +185,17 @@
 
   <div id="hud" class="hidden">
     <div id="raid-extract-hud">
-      <span id="raid-hatch-direction" aria-hidden="true"></span>
-      <span id="raid-extract-distance"></span>
       <span id="raid-hatch-status"></span>
     </div>
     <div id="hud-bottom-left">
       <div id="health-panel">
-        <div id="health-bar-wrap">
-          <div id="health-bar"></div>
+        <div class="hud-meter-row">
+          <div id="health-bar-wrap"><div id="health-bar"></div></div>
           <span id="health-text" class="pixel-text-host">100</span>
         </div>
-        <div id="armor-bar-wrap" class="hidden" aria-label="Armor">
-          <div id="armor-bar"></div><span id="armor-text" class="pixel-text-host"></span>
+        <div id="armor-meter-row" class="hud-meter-row hidden" aria-label="Armor">
+          <div id="armor-bar-wrap"><div id="armor-bar"></div></div>
+          <span id="armor-text" class="pixel-text-host"></span>
         </div>
         <div id="pickup-status" class="pixel-text-host"></div>
         <div id="powerup-status" class="pixel-text-host"></div>
@@ -285,6 +284,7 @@
       <div id="mobile-hotbar" class="mb-slot-group">
         <button type="button" class="mb-btn mb-hotbar ui-slice-button" id="mb-hand-0" title="Weapon 1">1</button>
         <button type="button" class="mb-btn mb-hotbar ui-slice-button" id="mb-hand-1" title="Weapon 2">2</button>
+        <button type="button" class="mb-btn mb-hotbar ui-slice-button" id="mb-quick-use" title="Quick use" hidden></button>
       </div>
       <div id="mobile-actions">
         <button type="button" class="mb-btn mb-small ui-slice-button" id="mb-interact" title="Interact" hidden><img class="mb-action-icon" alt=""></button>

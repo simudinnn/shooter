@@ -39,6 +39,7 @@ import {
   wallBackDrawZ,
   buildingGunClipBounds,
   doorDrawsInFront,
+  getDoorWorldPos,
   doorBackDrawZ,
   doorFrontDrawZ,
   bulletDrawSortZ,
@@ -199,7 +200,7 @@ class Game {
       confirmMessage: document.getElementById('confirm-message'),
       hud: document.getElementById('hud'),
       healthBar: document.getElementById('health-bar'),
-      armorWrap: document.getElementById('armor-bar-wrap'),
+      armorWrap: document.getElementById('armor-meter-row'),
       armorBar: document.getElementById('armor-bar'),
       armorText: document.getElementById('armor-text'),
       healthText: document.getElementById('health-text'),
@@ -741,11 +742,6 @@ class Game {
     }
     this.nearestHatch = nearest;
     const nearby = distance <= EXTRACT_RADIUS;
-    const label = document.getElementById('raid-extract-distance');
-    const metres = 'Hatch / ' + Math.ceil(distance / TILE) + 'm';
-    if (label.textContent !== metres) label.textContent = metres;
-    const direction = document.getElementById('raid-hatch-direction');
-    direction.style.rotate = Math.atan2(nearest.x - this.player.x, -(nearest.z - this.player.z)) + 'rad';
     const status = document.getElementById('raid-hatch-status');
     let message = nearby && nearest.state === 'calling' ? 'Opening / ' + Math.ceil(nearest.remaining) + 's' : '';
     if (nearby && nearest.state === 'open') {
@@ -967,6 +963,7 @@ class Game {
     if (e.code === 'KeyR') {
       this._tryStartReload(performance.now() / 1000);
     }
+    if (e.code === 'Digit3' && !e.repeat && !this.mobile) this._quickUseItem(true);
     if (e.code === 'Digit1' || e.code === 'Digit2') this._selectRaidHand(e.code === 'Digit1' ? 0 : 1);
   }
 
@@ -1158,6 +1155,7 @@ class Game {
 
     bindPress('mb-pause', () => this._togglePause());
     bindPress('mb-hand-0', () => { if (this.running) this._selectRaidHand(0); });
+    bindPress('mb-quick-use', () => this._quickUseItem());
     bindPress('mb-hand-1', () => { if (this.running) this._selectRaidHand(1); });
     bindPress('mb-interact', () => {
       if (this.running) {
@@ -1508,6 +1506,8 @@ class Game {
     this._toolPositions = new WeakMap();
     this._radarNextUpdate=0;
     this.dayNight = new DayNightCycle();
+    if (raidKit) this.dayNight.timeMinutes = Math.floor(Math.random() * 24 * 60);
+    this._interactHighlight = null;
 
     if (raidMap) {
       for (const chest of this.world.mapChests) {
@@ -1556,7 +1556,6 @@ class Game {
     this.nextRaidCheckpointAt = this.raidStartedAt + 3000;
     this.raidStartingKit = capturePlayerState(this.player);
     this._extractElapsed = 0;
-    document.getElementById('raid-extract-distance').textContent = '';
     document.getElementById('raid-hatch-status').textContent = '';
 
     this._disableMenuCursor();
@@ -2454,6 +2453,41 @@ class Game {
     return this._worldToScreen(chest.x, chest.z);
   }
 
+  _chestHighlightBounds(chest) {
+    const name = chestSpriteName(chest.variant);
+    const image = this.sprites.images[name];
+    if (!image?.width || !image.height) return null;
+    this._chestBounds ??= new WeakMap();
+    let bounds = this._chestBounds.get(image);
+    if (!bounds) {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let left = canvas.width, top = canvas.height, right = 0, bottom = 0;
+      for (let y = 0; y < canvas.height; y++) {
+        for (let x = 0; x < canvas.width; x++) {
+          if (!pixels[(y * canvas.width + x) * 4 + 3]) continue;
+          left = Math.min(left, x);
+          top = Math.min(top, y);
+          right = Math.max(right, x + 1);
+          bottom = Math.max(bottom, y + 1);
+        }
+      }
+      if (right <= left || bottom <= top) return null;
+      bounds = {
+        offsetX: ((left + right) / 2 - CHEST_DRAW_PIVOT.nx) * SPRITE_CHEST,
+        offsetY: ((top + bottom) / 2 - CHEST_DRAW_PIVOT.ny) * SPRITE_CHEST,
+        halfW: Math.ceil((right - left) * SPRITE_CHEST / 2) + 2,
+        halfH: Math.ceil((bottom - top) * SPRITE_CHEST / 2) + 2,
+      };
+      this._chestBounds.set(image, bounds);
+    }
+    return bounds;
+  }
+
   _corpseScreenPos(corpse) {
     return this._worldToScreen(corpse.x, corpse.z);
   }
@@ -2660,9 +2694,9 @@ class Game {
       if (window && this._tryVaultWindow(window)) return true;
     }
     if (this._tryToggleNearbyDoor()) return true;
-    if (this._tryPickupGroundDrop()) return true;
     if (this._tryOpenNearbyChest()) return true;
     if (this._tryOpenNearbyCorpse()) return true;
+    if (this._tryPickupGroundDrop()) return true;
     return false;
   }
 
@@ -3796,8 +3830,12 @@ class Game {
         const flip = robot._flipX ?? false;
         addCharacterShadow(point, CHAR_NATIVE_PX, SPRITE_PLAYER);
         drawList.push({ z, sortBias: SORT_ENTITY, bakedShade: bakedShade(robot.x, npcCollisionZ(robot)), draw: () => {
-          this.sprites.draw(ctx, getPlayerSheet(robot, robot.renderMoving), point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0,
-            getPlayerAnim(robot, dropDrawTime, robot.renderMoving), true);
+          const sheet = getPlayerSheet(robot, robot.renderMoving);
+          const anim = getPlayerAnim(robot, dropDrawTime, robot.renderMoving);
+          this.sprites.draw(ctx, sheet, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
+          const overlayBase = sheet.replace(/^raider_(idle|walk|run)[1-3]$/, 'player_$1');
+          if (robot.backpackSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.backpackSprite, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
+          if (robot.vestSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.vestSprite, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
           const gun = WEAPONS[robot.weaponKey];
           if (gun) {
             const aim = gunAimTransform(robot.angle, flip);
@@ -4133,6 +4171,19 @@ class Game {
     this._drawPlayerCooldown(ctx, drawTime);
 
     applyNightOverlay(ctx, INTERNAL_W, INTERNAL_H, nightFactor);
+    if (this._interactHighlight && !this.paused && !this._panelOpen()) {
+      const { x, z, halfW, halfH, offsetX = 0, offsetY = 0 } = this._interactHighlight;
+      const point = this._worldToScreen(x, z);
+      const left = Math.round(point.x + offsetX - halfW);
+      const top = Math.round(point.y + offsetY - halfH);
+      const right = left + halfW * 2;
+      const bottom = top + halfH * 2;
+      ctx.fillStyle = '#e5c779';
+      for (const [cx, cy, dx, dy] of [[left, top, 1, 1], [right, top, -1, 1], [left, bottom, 1, -1], [right, bottom, -1, -1]]) {
+        ctx.fillRect(cx, cy, dx * 6, dy * 2);
+        ctx.fillRect(cx, cy, dx * 2, dy * 6);
+      }
+    }
     const bounds = this.world.bounds ?? getWorldBoundsWorld();
     const near = worldToScreen(bounds.minX, bounds.minZ);
     const far = worldToScreen(bounds.maxX, bounds.maxZ);
@@ -4285,6 +4336,13 @@ class Game {
     button.setAttribute('aria-label', firing ? 'Fire' : 'Melee attack');
   }
 
+  _quickUseItem(healingOnly = false) {
+    if (!this.running || !this.player?.alive || this.paused || this._panelOpen()
+      || this._isSpawnRevealActive() || this._pendingVault
+      || this.inventoryUI.pendingHeal || this.inventoryUI.pendingChest) return;
+    this.inventoryUI.quickUse(healingOnly);
+  }
+
   _syncMobileQuickBar() {
     if (!this.mobile) return;
     const p = this.player;
@@ -4292,6 +4350,13 @@ class Game {
     document.getElementById('mb-reload').hidden = !p?.getWeapon() || Boolean(this.heldThrowable);
     this._setMobileSlotBtn('mb-hand-0', p?.getHandSlotItem(0), '1');
     this._setMobileSlotBtn('mb-hand-1', p?.getHandSlotItem(1), '2');
+    const usable = p?.itemSlots[this.inventoryUI.findQuickUseSlot()];
+    const quick = document.getElementById('mb-quick-use');
+    quick.hidden = !usable;
+    if (usable) {
+      this._setMobileSlotBtn('mb-quick-use', usable, '');
+      quick.title = 'Use ' + getItemDisplayName({ ...usable, amount: 1 });
+    }
     document.getElementById('mb-hand-0')?.classList.toggle('mb-active', p?.activeHandSlot === 0);
     document.getElementById('mb-hand-1')?.classList.toggle('mb-active', p?.activeHandSlot === 1);
   }
@@ -4437,6 +4502,18 @@ class Game {
       : window ? ['jump_through_window', 'Climb through window']
       : canToggleDoor && !lockedLabel ? ['open_door', interactDoor.doorOpen ? 'Close door' : 'Open door']
       : canOpenChestMobile || canOpenCorpseMobile || canPickupDropMobile ? ['pick_up', 'Loot'] : null;
+    const highlight = this.paused || this._panelOpen() || this._isSpawnRevealActive() ? null
+      : canCallHatch && this.mobile ? this.nearestHatch
+      : window || (canToggleDoor && !lockedLabel ? interactDoor : null)
+        || (canOpenChest ? hoveredChest ?? nearbyChest : null)
+        || (canOpenCorpse ? hoveredCorpse ?? nearbyCorpse : null) || pickupDrop;
+    const doorPosition = highlight === interactDoor && interactDoor && !this.world.raidMap
+      ? getDoorWorldPos(interactDoor) : null;
+    const prop = doorPosition ?? highlight;
+    const chestBounds = canOpenChest && highlight === (hoveredChest ?? nearbyChest)
+      ? this._chestHighlightBounds(highlight) : null;
+    this._interactHighlight = prop
+      ? { x: prop.x, z: prop.z, halfW: 18, halfH: 16, ...chestBounds } : null;
     if (this.mobile) {
       mbInteract.hidden = !mobileAction || this._isSpawnRevealActive();
       mbInteract.classList.toggle('mb-nearby', !!mobileAction);

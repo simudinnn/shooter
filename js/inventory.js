@@ -13,6 +13,8 @@ import { CHEST_SLOT_COUNT, getItemDisplayName, getItemDescription, getItemIconSr
 import { mergeMaterialStacks, MATERIAL_STACK_MAX, materialStackMax, materialItemsMatch } from './materials.js';
 import {
   AMMO_STACK_MAX,
+  ammoSpritePath,
+  getWeaponAmmoType,
   BANDAGE_STACK_MAX,
   ammoItemsMatch,
   bandageItemsMatch,
@@ -418,6 +420,7 @@ export class InventoryUI {
   close() {
     if (!this.open || this.animating) return;
     this.open = false;
+    this._quickTap = null;
     this._cancelDrag();
     this._hideContextMenu();
     this._disableInvCursor();
@@ -438,6 +441,7 @@ export class InventoryUI {
   }
 
   forceClose() {
+    this._quickTap = null;
     if (this.quantityDialog?.open) this.quantityDialog.close();
     this._cancelDrag();
     this._hideContextMenu();
@@ -974,6 +978,14 @@ export class InventoryUI {
     title.dataset.rarity = itemTextRarity(item);
     setElementWrappedPixelText(title, getItemDisplayName(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE : PIXEL_TEXT_SCALE + 1, { fillColor: ITEM_TEXT_COLORS[title.dataset.rarity] });
     setElementWrappedPixelText(desc, this._contextDetailText(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
+    if (item.kind === 'weapon' && WEAPONS[item.key]) {
+      const ammoType = getWeaponAmmoType(item.key);
+      const icon = document.createElement('img');
+      icon.className = 'weapon-tooltip-ammo';
+      icon.src = ammoSpritePath(ammoType);
+      icon.alt = ammoType + ' ammo';
+      desc.append(icon);
+    }
     actions.innerHTML = '';
     if((container==='item'||container==='chest')&&isContainer(item)){
       const btn=document.createElement('button');btn.type='button';btn.className='inv-context-btn';this._setBtnLabel(btn,'Open');
@@ -1351,14 +1363,45 @@ export class InventoryUI {
             const result = this.game.player.tryLootItem(item);
             if (result.ok) { this.chest.slots[index] = result.remainder; this.game.audio?.pickup(); }
             this.render();
-          } else if (container === 'item' && this.chestMode && this.chest) this._shiftInventorySlotToChest(index);
-          else if (container === 'item') { this._useConsumable(this.game.player,index); this.render(); }
+          } else if (container === 'item' && !this.chestMode && this._useConsumable(this.game.player, index)) {
+            if (this.open) this.render();
+          } else this._runShiftClick(container, index);
           return;
         }
+        // Leave the slot unobstructed until the second-tap window closes.
+        this._hideContextMenu();
+        const firstTap = this._quickTap;
+        const x = e.clientX;
+        const y = e.clientY;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setTimeout(() => {
+          if (this._quickTap !== firstTap || !this.open || !slot.isConnected) return;
+          this._quickTap = null;
+          this._showContextMenu({ clientX: x, clientY: y }, container, index, slot);
+          this._contextPinned = true;
+        }, 400);
+        return;
       }
       e.preventDefault();e.stopImmediatePropagation();this.selectedSlot=null;this.selectedChestSlot=null;
       this._showContextMenu(e,container,index,slot);this._contextPinned=true;
     },true);
+  }
+
+  findQuickUseSlot(healingOnly = false) {
+    const player = this.game.player;
+    return player?.itemSlots.findIndex((item, index) => {
+      if (!item || !player.isItemSlotUnlocked(index)) return false;
+      const consumable = normalizeConsumableItem(item);
+      if (healingOnly) return consumable && (getConsumableHealAmount(item.key) > 0 || item.key === 'vaccine');
+      return Boolean(consumable || isAccessItem(item) || normalizeThrowableItem(item)
+        || (item.kind === 'material' && PLACEABLE_TOOLS.includes(item.key)));
+    }) ?? -1;
+  }
+
+  quickUse(healingOnly = false) {
+    const index = this.findQuickUseSlot(healingOnly);
+    if (index >= 0) this._useConsumable(this.game.player, index);
   }
 
   _useConsumable(player, index, ready = false) {
