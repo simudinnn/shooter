@@ -1,3 +1,4 @@
+import { buildAuthoredLookup, renderLookup } from './characterLookup.js';
 import { SPECIAL_AMMO } from './ammo.js';
 import { DISPLAY_ONLY_GUNS } from './blueprints.js';
 import { drawOutlinedCanvasText } from './pixelText.js';
@@ -18,38 +19,17 @@ const DEAD_ENEMY_ASSET_PATHS = Object.fromEntries(
   DEAD_ENEMY_TYPES.map((type) => [`${type}_dead`, `assets/enemies/${type}_dead.png`]),
 );
 
-const PLAYER_ASSET_PATHS = {
-  player_idle: 'assets/player/idle.png',
-  player_walk: 'assets/player/walk.png',
-  player_run: 'assets/player/run.png',
-  player_idle_backpack1: 'assets/player/idle_backpack1.png',
-  player_walk_backpack1: 'assets/player/walk_backpack1.png',
-  player_run_backpack1: 'assets/player/run_backpack1.png',
-  player_idle_vest: 'assets/player/idle_vest.png',
-  player_walk_vest: 'assets/player/walk_vest.png',
-  player_run_vest: 'assets/player/run_vest.png',
-  player_idle_backpack2: 'assets/player/idle_backpack2.png',
-  player_walk_backpack2: 'assets/player/walk_backpack2.png',
-  player_run_backpack2: 'assets/player/run_backpack2.png',
-  player_idle_backpack3: 'assets/player/idle_backpack3.png',
-  player_walk_backpack3: 'assets/player/walk_backpack3.png',
-  player_run_backpack3: 'assets/player/run_backpack3.png',
-  player_idle_hunting_vest: 'assets/player/idle_hunting_vest.png',
-  player_walk_hunting_vest: 'assets/player/walk_hunting_vest.png',
-  player_run_hunting_vest: 'assets/player/run_hunting_vest.png',
-  player_idle_military_vest: 'assets/player/idle_military_vest.png',
-  player_walk_military_vest: 'assets/player/walk_military_vest.png',
-  player_run_military_vest: 'assets/player/run_military_vest.png',
-  player_idle_police_vest: 'assets/player/idle_police_vest.png',
-  player_walk_police_vest: 'assets/player/walk_police_vest.png',
-  player_run_police_vest: 'assets/player/run_police_vest.png',
-};
-
+const CHARACTER_CLIPS = ['idle', 'walk', 'run'];
 export const RAIDER_SPRITE_VARIANTS = [1, 2, 3];
-const RAIDER_ASSET_PATHS = Object.fromEntries(
-  RAIDER_SPRITE_VARIANTS.flatMap((variant) => ['idle', 'walk', 'run'].map((state) =>
-    [`raider_${state}${variant}`, `assets/enemies/raiders/${state}${variant}.png`])),
-);
+const CHARACTER_LOOKUPS = [
+  { path: 'lookup1', sheet: state => 'player_' + state },
+  ...RAIDER_SPRITE_VARIANTS.map(variant => ({
+    path: 'lookup' + (variant + 1),
+    sheet: state => 'raider_' + state + variant,
+  })),
+  ...['backpack1', 'backpack2', 'backpack3', 'vest', 'hunting_vest', 'police_vest', 'military_vest']
+    .map(gear => ({ path: gear, sheet: state => 'player_' + state + '_' + gear })),
+];
 
 const GUN_SPRITES = ['glock', 'm16', 'm870', 'm24', 'uzi', 'revolver', 'famas', 'fal'];
 /** Pump / bolt guns use a dedicated mid-fire cycle strip. */
@@ -270,8 +250,6 @@ export const loadedSheetMeta = {};
 
 export const ASSET_PATHS = {
   ...Object.fromEntries(EQUIPMENT_ITEM_KEYS.map((key) => [`equip_${key}`, equipmentSpritePath(key)])),
-  ...PLAYER_ASSET_PATHS,
-  ...RAIDER_ASSET_PATHS,
   ...WEAPON_ASSET_PATHS,
   ...ITEM_WEAPON_ASSET_PATHS,
   ...CORE_ASSETS,
@@ -1323,9 +1301,52 @@ export class SpriteBank {
   async loadAll() {
     if (this.ready) return;
     const entries = Object.entries(ASSET_PATHS);
-    await Promise.all(entries.map(([name, path]) => this._loadOne(name, path)));
+    await Promise.all([
+      this._loadCharacterLookups(),
+      ...entries.map(([name, path]) => this._loadOne(name, path)),
+    ]);
     this._groundItemBitmaps.clear();
     this.ready = true;
+  }
+
+  async _loadCharacterLookups() {
+    const readPixels = async (path) => {
+      const url = 'assets/player/' + path + '.png';
+      await this._loadPathOnly(url);
+      const image = this._pathImages[url];
+      if (!image?.width || !image.height) throw new Error('Missing character sprite · ' + url);
+      const canvas = makeCanvas(image.width, image.height);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(image, 0, 0);
+      return ctx.getImageData(0, 0, canvas.width, canvas.height);
+    };
+    const clips = await Promise.all(CHARACTER_CLIPS.map(state => readPixels('uv/' + state)));
+    const size = clips[0].width;
+    const height = clips.reduce((total, clip) => total + clip.height, 0);
+    const uv = new ImageData(size, height);
+    let offset = 0;
+    for (const clip of clips) {
+      if (clip.width !== size || clip.height % size) throw new Error('Invalid character UV clip');
+      uv.data.set(clip.data, offset);
+      offset += clip.data.length;
+    }
+    await Promise.all(CHARACTER_LOOKUPS.map(async ({ path, sheet }) => {
+      const palette = await readPixels(path);
+      const { mapping, texture } = buildAuthoredLookup(palette, uv, size);
+      let start = 0;
+      for (const [index, clip] of clips.entries()) {
+        const name = sheet(CHARACTER_CLIPS[index]);
+        const canvas = makeCanvas(size, clip.height);
+        const ctx = canvas.getContext('2d');
+        const image = ctx.createImageData(size, clip.height);
+        const count = size * clip.height;
+        renderLookup(mapping.subarray(start, start + count), texture, image.data);
+        ctx.putImageData(image, 0, 0);
+        this.images[name] = canvas;
+        this._parseFlipbook(name, canvas);
+        start += count;
+      }
+    }));
   }
 
   _parseFlipbook(name, img) {

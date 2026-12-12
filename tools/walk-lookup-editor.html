@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="hr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Walk Lookup · Robot Ruins</title>
+  <link rel="stylesheet" href="./walk-lookup-editor.css">
+  <script type="module" src="./walk-lookup-editor.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Walk Lookup</h1>
+    <div class="workspace">
+      <section>
+        <h2>Lookup tekstura</h2>
+        <div class="controls">
+          <label>Boja <input id="color" type="color" value="#ba4437"></label>
+          <button id="sample" type="button" aria-pressed="false">Pipeta</button>
+          <button id="undo" type="button" disabled>Poništi</button>
+        </div>
+        <div class="lookup-sheet">
+          <canvas id="texture" aria-label="Lookup tekstura za bojanje"></canvas>
+          <div id="parts" aria-hidden="true"></div>
+        </div>
+        <p>Oboji piksel ili povuci kist. Ljubičasta polja označavaju prozirna mjesta za opremu.</p>
+      </section>
+      <section>
+        <h2>Pregled animacije</h2>
+        <canvas id="preview" width="20" height="20" aria-label="Animirani walk pregled"></canvas>
+        <div class="controls">
+          <label>Animacija <select id="animation"><option value="idle">Idle</option><option value="walk" selected>Walk</option><option value="run">Run</option></select></label>
+          <button id="play" type="button">Pauza</button>
+          <label>Frame <input id="frame" type="range" min="0" max="0" value="0"></label>
+          <label><input id="flip" type="checkbox"> Zrcali</label>
+        </div>
+      </section>
+    </div>
+    <div class="controls files">
+      <button id="load-authored" type="button">Učitaj ručno crtani UV</button>
+      <label>Walk PNG (automatski lookup) <input id="source" type="file" accept="image/png"></label>
+      <label>Učitaj lookup PNG <input id="load-texture" type="file" accept="image/png"></label>
+      <button id="save-texture" type="button">Spremi lookup PNG</button>
+      <button id="save-map" type="button">Spremi UV mapu</button>
+      <button id="save-walk" type="button">Spremi animaciju PNG</button>
+    </div>
+    <p id="status" role="status">Učitavam idle, walk i run…</p>
+  </main>
+</body>
+</html>
