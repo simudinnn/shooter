@@ -6,7 +6,7 @@ import { cashTotal, changeCash } from './cash.js';
 import { normalizeThrowableItem } from './throwables.js';
 import { RaidBase, raidLevel, challengeProgress, newRaidProfile, deployProfile, extractProfile, loseRaidProfile, normalizeRaidProfile, EXTRACT_RADIUS, EXTRACT_SECONDS } from './raidBase.js';
 import { collectWallOccluders, collectPropOccluders, computeWallVisibility, makeWallLightPath, pointInWallLight, rasterizeWallShadow, resolveWallLightOrigin } from './wallShadows.js';
-import { drawPixelText, setElementPixelText, setElementWrappedPixelText, preloadPixelTextAtlas, PIXEL_TEXT_SCALE, PIXEL_TEXT_SCALE_SM } from './pixelText.js';
+import { createPixelTextImg, drawPixelText, setElementPixelText, setElementWrappedPixelText, preloadPixelTextAtlas, PIXEL_TEXT_SCALE, PIXEL_TEXT_SCALE_SM } from './pixelText.js';
 import { World, TILE } from './world.js';
 import { AuthoredRaidWorld, MAP_FOG_TILES, parseRaidMap, isRoofAsset, isMapOverlay, isEdgeGrass } from './authoredRaidMap.js';
 import { ChunkEntityManager } from './chunkEntities.js';
@@ -129,7 +129,7 @@ class Game {
     this._visPz = null;
     this._visTick = 0;
     this._drawListScratch = [];
-    this._mobileSlotIcons = new WeakMap();
+    this._quickSlotIcons = new WeakMap();
     this._frameRequest = null;
     this.debugCollision = false;
     this.touchMove = { x: 0, z: 0 };
@@ -260,6 +260,7 @@ class Game {
       const label = el.textContent.trim();
       if (label) this._setPixelText(el, label, T);
     });
+    for (const key of document.querySelectorAll('#desktop-hotbar kbd')) this._setPixelText(key, key.textContent, T);
     this._setPixelText(document.getElementById('reload-label'), 'Reloading', T);
     this._setPixelText(this.el.spawnCurtainStatus, 'Entering the ruins...', T);
     this._setPixelText(document.querySelector('.ammo-sep'), '/', T);
@@ -963,7 +964,7 @@ class Game {
     if (e.code === 'KeyR') {
       this._tryStartReload(performance.now() / 1000);
     }
-    if (e.code === 'Digit3' && !e.repeat && !this.mobile) this._quickUseItem(true);
+    if (e.code === 'Digit3' && !e.repeat && !this.mobile) this._quickUseItem();
     if (e.code === 'Digit1' || e.code === 'Digit2') this._selectRaidHand(e.code === 'Digit1' ? 0 : 1);
   }
 
@@ -1001,6 +1002,18 @@ class Game {
         control.animate([{ scale: '0.95' }, { scale: '1' }], { duration: 160, easing: 'ease-out' });
       }
     }, true);
+    const shortcuts = [
+      ['desktop-hand-0', () => this._selectRaidHand(0)],
+      ['desktop-hand-1', () => this._selectRaidHand(1)],
+      ['desktop-quick-use', () => this._quickUseItem()],
+    ];
+    for (const [id, action] of shortcuts) {
+      document.getElementById(id).addEventListener('click', () => {
+        if (this.mobile || !this.running || !this.player?.alive || this.paused || this._panelOpen()) return;
+        this.canvas.focus({ preventScroll: true });
+        action();
+      });
+    }
     this.el.resumeBtn?.addEventListener('click', () => this._hidePauseMenu());
     this.el.backToMenuBtn?.addEventListener('click', () => this._requestBackToMenu());
     this.el.confirmYesBtn?.addEventListener('click', () => this._confirmYes?.());
@@ -1811,7 +1824,6 @@ class Game {
 
       if (!this._isSpawnRevealActive() && !healing) {
       const fireEdge = this.mouseDown && !this.prevMouseDown;
-      const fireRelease = !this.mouseDown && this.prevMouseDown;
       const wantsShoot = this.player.isAutomaticWeapon()
         ? this.mouseDown
         : fireEdge;
@@ -1819,18 +1831,12 @@ class Game {
       if (this.heldThrowable) {
         if (fireEdge && !this.mobile) this._throwHeldItem();
       } else if (this.player.usesMeleeCombat()) {
-        const melee = this.player.getActiveMelee();
-        if (melee?.noCharge) {
-          if (fireEdge && this.player.canMeleeCharge(time)) {
-            if (this.player.startInstantMeleeSwing(time)) this._handRestAt = time + 1;
-          }
-        } else if (this.player.isMeleeActive()) {
-          if (this.mouseDown && this.player.canMeleeCharge(time)) {
-            this.player.startMeleeCharge(time);
-          }
-          if (fireRelease && this.player.isMeleeCharging()) {
-            this.player.releaseMeleeCharge(time);
-          }
+        if (this.player.isUnarmed()) {
+          if (fireEdge && this.player.startInstantMeleeSwing(time)) this._handRestAt = time + 1;
+        } else if (this.mouseDown) {
+          this.player.startMeleeCharge(time);
+        } else if (this.prevMouseDown) {
+          this.player.releaseMeleeCharge(time);
         }
         this._updateMeleeStrike(time);
       } else if (wantsShoot) {
@@ -2931,8 +2937,8 @@ class Game {
     const melee = this.player.getActiveMelee();
     if (!melee) return;
     this.player.melee.hitApplied = true;
-    const charge = this.player.melee.swingCharge;
-    const dmg = melee.damage * this.player.getMeleeDamageMult(charge) * this.player.getDamageMult(time);
+    const chargeMultiplier = this.player.isUnarmed() ? 1 : 0.1 + 1.4 * this.player.melee.swingCharge;
+    const dmg = melee.damage * chargeMultiplier * this.player.getDamageMult(time);
     const range = melee.range + this.player.radius;
     const halfArc = melee.arc / 2;
     const aim = this.player.angle;
@@ -3146,7 +3152,6 @@ class Game {
     const playerGs = this._entityToScreen(this.player.x, this.player.z);
     const playerBounce = getPlayerBounceY(this.player, drawTime);
     const idleBreath = (this._weaponBreathY ?? 0);
-    const lunge = this.player.getMeleeSwingLunge(drawTime);
     const weaponDraw = this.player.getWeaponDraw(drawTime);
     const weaponAnim = weaponDraw.frame != null
       ? { frame: weaponDraw.frame }
@@ -3156,31 +3161,36 @@ class Game {
     const reloadPose = getReloadPoseBlend(this.player, drawTime);
 
     if (this.player.isMeleeActive() || this.player.isUnarmed()) {
-      const isHand = !!this.player.getActiveMelee()?.noCharge;
+      const isHand = this.player.isUnarmed();
       let punchExtend = 0;
       let punchLift = 0;
+      let punchTilt = 0;
       if (isHand && this.player.isMeleeSwinging(drawTime)) {
         const t = this.player.getMeleeSwingT(drawTime);
         if (t < 0.18) {
           punchExtend = -0.25 * t / 0.18;
           punchLift = -2 * t / 0.18;
+          punchTilt = -0.36 * t / 0.18;
         } else if (t < 0.34) {
           const snap = 1 - (1 - (t - 0.18) / 0.16) ** 3;
           punchExtend = -0.25 + 1.15 * snap;
           punchLift = -2 + 3 * snap;
+          punchTilt = -0.36 + 0.91 * snap;
         } else {
           const recovery = ((1 - t) / 0.66) ** 2;
           punchExtend = 0.9 * recovery;
           punchLift = recovery;
+          punchTilt = 0.55 * recovery;
         }
       }
       const relaxed = isHand && !this.player.isSprinting && !this.player.isMeleeSwinging(drawTime)
         && drawTime >= this._handRestAt;
-      const drop = isHand ? punchLift : this.player.getMeleeSwingDrop(drawTime);
-      const bladeTilt = isHand ? 0 : this.player.getMeleeBladeTilt(drawTime);
+      const swingPose = isHand ? null : this.player.getMeleeSwingPose(drawTime);
+      const drop = swingPose?.drop ?? punchLift;
+      const bladeTilt = swingPose?.tilt ?? punchTilt;
       const meleePose = isHand
         ? getHandHoldPose(this.player, punchExtend)
-        : getMeleeHoldPose(this.player, lunge);
+        : getMeleeHoldPose(this.player, swingPose.reach);
       const meleeOffX = ((meleePose.worldX - this.player.x) * PPU);
       const meleeOffY = ((meleePose.worldZ - this.player.z) * PPU);
       const bodyBounce = (getPlayerBounceY(this.player));
@@ -3200,7 +3210,7 @@ class Game {
     }
 
     const gunAim = gunAimTransform(this.player.angle, this.player._flipX ?? false);
-    const holdDist = GUN_HOLD_OFFSET + lunge + gunPivotHoldOffset(gunAim.angle);
+    const holdDist = GUN_HOLD_OFFSET + gunPivotHoldOffset(gunAim.angle);
     const holdOffX = (Math.sin(this.player.angle) * holdDist * PPU * 1.12);
     const holdOffY = (Math.cos(this.player.angle) * holdDist * PPU);
     const normalSx = playerGs.x + holdOffX;
@@ -3830,7 +3840,7 @@ class Game {
       if (robot.type === 'raider') {
         const z = this._feetSortZ(robot.x, robot.z, CHAR_NATIVE_PX, SPRITE_PLAYER);
         const point = this._entityToScreen(robot.x, robot.z);
-        const flip = robot._flipX ?? false;
+        const flip = resolveFlipX(robot.angle, robot._flipX ?? false);
         addCharacterShadow(point, CHAR_NATIVE_PX, SPRITE_PLAYER);
         drawList.push({ z, sortBias: SORT_ENTITY, bakedShade: bakedShade(robot.x, npcCollisionZ(robot)), draw: () => {
           const sheet = getPlayerSheet(robot, robot.renderMoving);
@@ -4308,7 +4318,7 @@ class Game {
     if (fillW > 0) ctx.fillRect(bx, by, fillW, barH);
   }
 
-  _setMobileSlotBtn(id, item, fallbackLabel) {
+  _setQuickSlotIcon(id, item, fallbackLabel, showAmount = false) {
     const btn = document.getElementById(id);
     if (!btn) return;
     const src = item && getItemIconSrc(item);
@@ -4316,16 +4326,30 @@ class Game {
       this._setPixelText(btn, fallbackLabel, PIXEL_TEXT_SCALE_SM);
       return;
     }
-    const previous = this._mobileSlotIcons.get(btn);
-    if (previous?.src === src && btn.firstChild === previous.img) return;
-    const img = document.createElement('img');
-    img.className = 'mb-btn-icon';
-    img.alt = '';
-    img.draggable = false;
-    img.decoding = 'async';
-    img.src = this.sprites.getIconUrl(src) || src;
-    btn.replaceChildren(img);
-    this._mobileSlotIcons.set(btn, { src, img });
+    let icon = this._quickSlotIcons.get(btn);
+    if (icon?.src !== src || btn.firstChild !== icon.img) {
+      const img = document.createElement('img');
+      img.className = 'mb-btn-icon';
+      img.alt = '';
+      img.draggable = false;
+      img.decoding = 'async';
+      img.src = this.sprites.getIconUrl(src) || src;
+      btn.replaceChildren(img);
+      icon = { src, img };
+      this._quickSlotIcons.set(btn, icon);
+    }
+    if (!showAmount) return;
+    const amount = item.amount ?? 1;
+    if (icon.amount === amount) return;
+    icon.count?.remove();
+    icon.count = null;
+    icon.amount = amount;
+    if (amount <= 1) return;
+    icon.count = createPixelTextImg(String(amount), PIXEL_TEXT_SCALE_SM,
+      { shadow: false, outlineColor: [0, 0, 0] });
+    icon.count.classList.add('inv-stack-count');
+    icon.count.alt = String(amount);
+    btn.append(icon.count);
   }
 
   _syncMobileFireIcon(player) {
@@ -4338,29 +4362,47 @@ class Game {
     button.setAttribute('aria-label', firing ? 'Fire' : 'Melee attack');
   }
 
-  _quickUseItem(healingOnly = false) {
+  _quickUseItem() {
     if (!this.running || !this.player?.alive || this.paused || this._panelOpen()
       || this._isSpawnRevealActive() || this._pendingVault
       || this.inventoryUI.pendingHeal || this.inventoryUI.pendingChest) return;
-    this.inventoryUI.quickUse(healingOnly);
+    if (this.heldThrowable) {
+      this.heldThrowable = null;
+      this._syncQuickBar();
+      return;
+    }
+    this.inventoryUI.quickUse();
+    this._syncQuickBar();
   }
 
-  _syncMobileQuickBar() {
-    if (!this.mobile) return;
+  _syncQuickBar() {
     const p = this.player;
+    const held = this.heldThrowable;
+    const heldItem = held && p.itemSlots[held.index];
+    const holdingQuickItem = Boolean(heldItem && heldItem.key === held.key);
+    const quickItem = holdingQuickItem ? heldItem : p.itemSlots[this.inventoryUI.findQuickUseSlot()];
+    if (!this.mobile) {
+      this._setQuickSlotIcon('desktop-hand-0', p.getHandSlotItem(0), '');
+      this._setQuickSlotIcon('desktop-hand-1', p.getHandSlotItem(1), '');
+      this._setQuickSlotIcon('desktop-quick-use', quickItem, '', true);
+      document.getElementById('desktop-quick-use').classList.toggle('active', holdingQuickItem);
+      document.getElementById('desktop-hand-0').classList.toggle('active', !holdingQuickItem && p.activeHandSlot === 0);
+      document.getElementById('desktop-hand-1').classList.toggle('active', !holdingQuickItem && p.activeHandSlot === 1);
+      return;
+    }
     this._syncMobileFireIcon(p);
     document.getElementById('mb-reload').hidden = !p?.getWeapon() || Boolean(this.heldThrowable);
-    this._setMobileSlotBtn('mb-hand-0', p?.getHandSlotItem(0), '1');
-    this._setMobileSlotBtn('mb-hand-1', p?.getHandSlotItem(1), '2');
-    const usable = p?.itemSlots[this.inventoryUI.findQuickUseSlot()];
+    this._setQuickSlotIcon('mb-hand-0', p?.getHandSlotItem(0), '1');
+    this._setQuickSlotIcon('mb-hand-1', p?.getHandSlotItem(1), '2');
     const quick = document.getElementById('mb-quick-use');
-    quick.hidden = !usable;
-    if (usable) {
-      this._setMobileSlotBtn('mb-quick-use', usable, '');
-      quick.title = 'Use ' + getItemDisplayName({ ...usable, amount: 1 });
+    quick.hidden = !quickItem;
+    quick.classList.toggle('mb-active', holdingQuickItem);
+    if (quickItem) {
+      this._setQuickSlotIcon('mb-quick-use', quickItem, '', true);
+      quick.title = 'Use ' + getItemDisplayName({ ...quickItem, amount: 1 });
     }
-    document.getElementById('mb-hand-0')?.classList.toggle('mb-active', p?.activeHandSlot === 0);
-    document.getElementById('mb-hand-1')?.classList.toggle('mb-active', p?.activeHandSlot === 1);
+    document.getElementById('mb-hand-0')?.classList.toggle('mb-active', !holdingQuickItem && p.activeHandSlot === 0);
+    document.getElementById('mb-hand-1')?.classList.toggle('mb-active', !holdingQuickItem && p.activeHandSlot === 1);
   }
 
   _drawAmmoHudIcon(ammoType) {
@@ -4392,8 +4434,8 @@ class Game {
   _updateHUD() {
     const w = this.player.getDisplayWeapon();
     const time = performance.now() / 1000;
-    const charging = this.player.melee?.charging;
     const reloading = !this.player.isMeleeActive() && this.player.getWeapon()?.reloading;
+    const charging = this.player.melee.chargeStartedAt !== null;
     const progress = charging ? this.player.getMeleeChargeProgress(time) : this.player.getReloadProgress(time);
     if (charging || reloading) {
       this.el.reloadIndicator.style.setProperty('--fill-frame', `${Math.min(7, Math.floor(progress * 8)) * 100 / 7}%`);
@@ -4465,7 +4507,7 @@ class Game {
     const power = this.player.getActivePowerUpLabel(time);
     this._setPixelText(this.el.powerupStatus, power || '', PIXEL_TEXT_SCALE);
     this.el.powerupStatus.classList.toggle('active', !!power);
-    this._syncMobileQuickBar();
+    this._syncQuickBar();
 
     const hoveredChest = this.mobile ? null : this._getHoveredChest();
     const nearbyChest = this.mobile ? this._getNearbyChest() : null;

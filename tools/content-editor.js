@@ -4,9 +4,9 @@ import { validateContent } from '../js/customContent.js';
 const fieldsByGroup = {
   enemies: [
     ['id', 'ID'], ['name', 'Ime', 'Forest Spider'], ['behavior', 'Ponašanje', ['hostile', 'passive']],
-    ['idle', 'PNG u mirovanju', 'assets/enemies/spider.png'],
-    ['walk', 'PNG hodanja', 'assets/enemies/spider_walk.png'],
-    ['dead', 'PNG tijela', 'assets/enemies/spider_dead.png'],
+    ['idle', 'PNG u mirovanju', 'assets/enemies/zombies/walker/zombie.png'],
+    ['walk', 'PNG hodanja', 'assets/enemies/zombies/walker/zombie_walk.png'],
+    ['dead', 'PNG tijela', 'assets/enemies/zombies/walker/zombie_dead1.png'],
     ['frameSize', 'Dimenzija kvadratnog kadra (px)', 24], ['axis', 'Smjer kadrova', ['y', 'x']],
     ['fps', 'Kadrova u sekundi', 10], ['health', 'Zdravlje', 85], ['speed', 'Brzina', 10],
     ['damage', 'Šteta izbliza', 12], ['attackRate', 'Sekunde između napada', 0.8],

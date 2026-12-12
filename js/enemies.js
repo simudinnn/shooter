@@ -441,12 +441,12 @@ export class Robot {
     if (walkRate > 0) {
       this.walkPhase += dt * walkRate;
     }
-    if (!isZombieType(this.type) && this.type !== 'raider') {
+    if (!isZombieType(this.type)) {
       this._flipX = resolveFlipX(this.angle, this._flipX ?? false);
       return;
     }
     const distance = Math.hypot(dx, dz);
-    const horizontal = displaced ? dx / distance : this.type === 'raider' ? Math.sin(this.angle) : 0;
+    const horizontal = displaced ? dx / distance : 0;
     const flip = horizontal < 0;
     if (Math.abs(horizontal) < 0.34 || flip === (this._flipX ?? false)) {
       this._flipHoldTime = 0;

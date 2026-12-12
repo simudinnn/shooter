@@ -82,12 +82,12 @@ const ITEM_WEAPON_ASSET_PATHS = Object.fromEntries(
   ITEM_WEAPON_SPRITES.map((base) => [`item_${base}`, `assets/items/weapons/${base}.png`]),
 );
 
-const WORLD_FLOOR_SPRITES = ['floor_grass', 'floor_dirt', 'floor_rock', 'floor_road', 'floor_path'];
+const WORLD_FLOOR_SPRITES = ['floor_grass', 'floor_dirt', 'floor_road', 'floor_path'];
 
 const WORLD_FOLIAGE_SPRITES = [
   'foliage_grass', 'foliage_grass2', 'foliage_grass3', 'foliage_grass4',
   'foliage_grass_tall', 'foliage_grass_tall2', 'foliage_pebble', 'foliage_pebble2', 'foliage_rock',
-  'foliage_bush', 'foliage_bush2', 'foliage_tree', 'foliage_tree2', 'foliage_tree3', 'foliage_stump',
+  'foliage_bush', 'foliage_bush2', 'foliage_tree', 'foliage_tree2', 'foliage_tree3',
 ];
 
 const WORLD_ASSET_PATHS = Object.fromEntries([
@@ -149,9 +149,6 @@ const CORE_ASSETS = {
   zombie_dead1: 'assets/enemies/zombies/walker/zombie_dead1.png',
   zombie_dead2: 'assets/enemies/zombies/walker/zombie_dead2.png',
   zombie_dead3: 'assets/enemies/zombies/walker/zombie_dead3.png',
-  scout: 'assets/enemies/scout.png',
-  scout_walk: 'assets/enemies/scout_walk.png',
-  scout_charge: 'assets/enemies/charge.png',
   ...MATERIAL_ASSET_PATHS,
   ...Object.fromEntries(Object.values(SPECIAL_AMMO).map(({sprite}) => [sprite, weaponItemSpritePath(sprite)])),
   ...Object.fromEntries(Object.keys(DISPLAY_ONLY_GUNS).map(key => ['item_' + key, weaponItemSpritePath(key)])),
@@ -1575,7 +1572,7 @@ export class SpriteBank {
     const fallback = buildFallback(name);
     if (!fallback) return null;
     this.images[name] = fallback;
-    if (name.startsWith('floor_') || name.startsWith('foliage_')) this._parseFlipbook(name, fallback);
+    if (name.startsWith('floor_') || name.startsWith('foliage_') || name.startsWith('scout')) this._parseFlipbook(name, fallback);
     return fallback;
   }
 

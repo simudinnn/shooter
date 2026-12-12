@@ -29,7 +29,7 @@ function initAdvances(img) {
   const probe = document.createElement('canvas');
   probe.width = CELL;
   probe.height = CELL;
-  const g = probe.getContext('2d');
+  const g = probe.getContext('2d', { willReadFrequently: true });
   if (!g) return;
   const table = new Map();
   for (let code = 0; code < 256; code++) {
@@ -119,7 +119,7 @@ export function outlineTextPixels(pixels,width,height,colour=null){
  }
  return result;
 }
-function outlineCanvas(canvas,colour){const context=canvas.getContext('2d');const data=context.getImageData(0,0,canvas.width,canvas.height);data.data.set(outlineTextPixels(data.data,canvas.width,canvas.height,colour));context.putImageData(data,0,0);return canvas;}
+function outlineCanvas(canvas,colour){const context=canvas.getContext('2d', { willReadFrequently: true });const data=context.getImageData(0,0,canvas.width,canvas.height);data.data.set(outlineTextPixels(data.data,canvas.width,canvas.height,colour));context.putImageData(data,0,0);return canvas;}
 
 /** @param {string} text */
 export function measurePixelText(text, scale = PIXEL_TEXT_SCALE) {
@@ -163,7 +163,7 @@ function wrapPixelLines(text, maxWidth, scale) {
 
 /** @param {string} text */
 function finishText(canvas, scale, options) {
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d', { willReadFrequently: true });
   if (/^#[0-9a-f]{6}$/i.test(options.fillColor ?? '')) {
     const tint = [1, 3, 5].map(index => parseInt(options.fillColor.slice(index, index + 2), 16));
     const glyphs = context.getImageData(0, 0, canvas.width, canvas.height);
@@ -202,7 +202,7 @@ export function renderWrappedPixelTextCanvas(text, maxWidth, scale = PIXEL_TEXT_
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, width);
   canvas.height = Math.max(1, (lines.length - 1) * lineHeight + CELL * scale + shadowPad + 1);
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx || !img) return canvas;
   ctx.imageSmoothingEnabled = false;
   lines.forEach((line, i) => {
@@ -242,7 +242,7 @@ export function renderPixelTextCanvas(text, scale = PIXEL_TEXT_SCALE, img = atla
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx || !img) return canvas;
   ctx.imageSmoothingEnabled = false;
   drawGlyphRun(ctx, text, scale, img, 1, 1);

@@ -10172,7 +10172,7 @@
       {
         "x": 26,
         "y": 27,
-        "asset": "assets/buildings/misc/crack1.png",
+        "asset": "assets/buildings/masks/crack1.png",
         "plane": 0,
         "offsetX": -3,
         "offsetY": 2
@@ -10180,7 +10180,7 @@
       {
         "x": 39,
         "y": 25,
-        "asset": "assets/buildings/misc/crack1.png",
+        "asset": "assets/buildings/masks/crack1.png",
         "plane": 0,
         "offsetX": -5,
         "offsetY": 4
@@ -10188,7 +10188,7 @@
       {
         "x": 37,
         "y": 28,
-        "asset": "assets/buildings/misc/crack2.png",
+        "asset": "assets/buildings/masks/crack2.png",
         "plane": 0,
         "offsetX": -7,
         "offsetY": -2

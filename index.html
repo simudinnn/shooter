@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#090b0a" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Zombie Ruins" />
@@ -202,6 +203,11 @@
       </div>
     </div>
     <div id="interact-prompt" class="hidden pixel-text-host">RMB to open</div>
+    <div id="desktop-hotbar" aria-label="Weapon and quick-use shortcuts">
+      <div class="desktop-hotbar-slot"><kbd class="pixel-text-host">1</kbd><button type="button" id="desktop-hand-0" class="desktop-hotbar-icon" aria-label="Primary"></button></div>
+      <div class="desktop-hotbar-slot"><kbd class="pixel-text-host">2</kbd><button type="button" id="desktop-hand-1" class="desktop-hotbar-icon" aria-label="Secondary"></button></div>
+      <div class="desktop-hotbar-slot"><kbd class="pixel-text-host">3</kbd><button type="button" id="desktop-quick-use" class="desktop-hotbar-icon" aria-label="Quick use"></button></div>
+    </div>
     <div id="weapon-panel">
       <div id="weapon-name" class="pixel-text-host">Glock</div>
       <div id="ammo-display">
@@ -232,7 +238,6 @@
     <div id="inventory-dual-wrap">
       <div id="inv-slide-track">
         <div id="craft-panel" class="ui-slice-panel">
-          <img id="craft-panel-bg" src="assets/ui/crafting.png" alt="" draggable="false" />
           <div id="craft-panel-layout">
             <div id="inv-craft-picker" class="inv-craft-picker"></div>
             <div id="inv-craft-detail" class="inv-craft-detail">
@@ -247,7 +252,6 @@
             <div id="inv-inventory-cluster">
             <button type="button" id="inv-craft-toggle" class="inv-craft-toggle ui-slice-button pixel-text-host" aria-label="Toggle crafting" aria-expanded="false"></button>
             <div id="inventory-panel" class="ui-slice-panel">
-            <img id="inventory-bg" src="assets/ui/inventory.png" alt="" draggable="false" />
             <div id="inventory-layout">
               <aside class="inv-left">
                 <div class="inv-gear-columns">
@@ -262,7 +266,6 @@
           </div>
           </div>
           <div id="chest-panel" class="ui-slice-panel hidden">
-            <img id="chest-panel-bg" src="assets/ui/chest_inventory.png" alt="" draggable="false" />
             <button type="button" id="inv-take-all" class="ui-slice-button">Take all</button>
             <div id="chest-panel-layout">
               <div id="inv-chest-grid" class="inv-chest-grid"></div>
@@ -282,9 +285,9 @@
         </div>
       </div>
       <div id="mobile-hotbar" class="mb-slot-group">
-        <button type="button" class="mb-btn mb-hotbar ui-slice-button" id="mb-hand-0" title="Weapon 1">1</button>
-        <button type="button" class="mb-btn mb-hotbar ui-slice-button" id="mb-hand-1" title="Weapon 2">2</button>
-        <button type="button" class="mb-btn mb-hotbar ui-slice-button" id="mb-quick-use" title="Quick use" hidden></button>
+        <button type="button" class="mb-btn mb-hotbar desktop-hotbar-icon" id="mb-hand-0" title="Weapon 1">1</button>
+        <button type="button" class="mb-btn mb-hotbar desktop-hotbar-icon" id="mb-hand-1" title="Weapon 2">2</button>
+        <button type="button" class="mb-btn mb-hotbar desktop-hotbar-icon" id="mb-quick-use" title="Quick use" hidden></button>
       </div>
       <div id="mobile-actions">
         <button type="button" class="mb-btn mb-small ui-slice-button" id="mb-interact" title="Interact" hidden><img class="mb-action-icon" alt=""></button>

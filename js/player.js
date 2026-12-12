@@ -212,58 +212,46 @@ export const WEAPON_KEYS = Object.keys(WEAPONS);
 export const MELEE_WEAPONS = {
   knife: {
     name: 'Knife',
+    chargeDuration: 0.75,
     damage: 35,
     range: 2.2,
     arc: Math.PI * 0.65,
     swingDuration: 0.22,
     swingDownRatio: 0.34,
     swingAngle: Math.PI / 2.4,
-    maxChargeTime: 0.75,
-    minDamageMult: 0.1,
-    maxDamageMult: 1.5,
-    maxRaiseAngle: Math.PI / 2.8,
     sprite: 'knife',
   },
   fire_axe: {
     name: 'Fire axe',
+    chargeDuration: 1.5,
     damage: 55,
     range: 3.5,
     arc: Math.PI * 0.72,
     swingDuration: 0.38,
     swingDownRatio: 0.36,
     swingAngle: Math.PI / 2.0,
-    maxChargeTime: 1.5,
-    minDamageMult: 0.1,
-    maxDamageMult: 1.5,
-    maxRaiseAngle: Math.PI / 2.2,
     sprite: 'fire_axe',
   },
   wooden_bat: {
     name: 'Bat',
+    chargeDuration: 0.85,
     damage: 25,
     range: 3,
     arc: Math.PI * 0.78,
     swingDuration: 0.26,
     swingDownRatio: 0.34,
     swingAngle: Math.PI / 2.5,
-    maxChargeTime: 0.85,
-    minDamageMult: 0.1,
-    maxDamageMult: 1.5,
-    maxRaiseAngle: Math.PI / 2.6,
     sprite: 'wooden_bat',
   },
   crowbar: {
     name: 'Crowbar',
+    chargeDuration: 0.7,
     damage: 32,
     range: 2.2,
     arc: Math.PI * 0.68,
     swingDuration: 0.24,
     swingDownRatio: 0.32,
     swingAngle: Math.PI / 2.35,
-    maxChargeTime: 0.7,
-    minDamageMult: 0.1,
-    maxDamageMult: 1.5,
-    maxRaiseAngle: Math.PI / 2.7,
     sprite: 'crowbar',
   },
 };
@@ -293,11 +281,6 @@ export const HAND_MELEE = {
   swingDuration: 0.2,
   swingDownRatio: 0.42,
   swingAngle: Math.PI / 3.2,
-  maxChargeTime: 0,
-  noCharge: true,
-  minDamageMult: 1,
-  maxDamageMult: 1,
-  maxRaiseAngle: 0,
   sprite: 'hand',
 };
 
@@ -353,11 +336,10 @@ export class Player {
     this.knockVZ = 0;
     this.weaponSlot = 'gun';
     this.melee = {
-      charging: false,
-      chargeStart: 0,
+      chargeStartedAt: null,
+      swingCharge: 0,
       swingStart: 0,
       swingUntil: 0,
-      swingCharge: 0,
       hitApplied: false,
     };
     this.meleeKey = 'wooden_bat';
@@ -438,11 +420,10 @@ export class Player {
     };
     this.invulnTimer = 0;
     this.melee = {
-      charging: false,
-      chargeStart: 0,
+      chargeStartedAt: null,
+      swingCharge: 0,
       swingStart: 0,
       swingUntil: 0,
-      swingCharge: 0,
       hitApplied: false,
     };
     this.reloadAim = { phase: 'idle', fromAngle: 0, lowerStart: 0 };
@@ -539,7 +520,8 @@ export class Player {
     if (item.kind === 'melee' && MELEE_WEAPONS[item.key]) {
       this.meleeKey = item.key;
       this.weaponSlot = 'melee';
-      this.melee.charging = false;
+      this.melee.chargeStartedAt = null;
+      this.melee.swingUntil = 0;
       return;
     }
     if(!isAccessItem(item))this.handSlots[this.activeHandSlot] = null;
@@ -578,7 +560,8 @@ export class Player {
     this._abortReloadForMeleeSwitch();
     this.activeHandSlot = index;
     this._applyActiveHand();
-    this.melee.charging = false;
+    this.melee.chargeStartedAt = null;
+    this.melee.swingUntil = 0;
     return true;
   }
 
@@ -804,7 +787,8 @@ export class Player {
     chestSlots[chestIndex] = outgoing;
     if (targetHand === this.activeHandSlot) {
       this._applyActiveHand();
-      this.melee.charging = false;
+      this.melee.chargeStartedAt = null;
+      this.melee.swingUntil = 0;
     }
     return true;
   }
@@ -1180,7 +1164,8 @@ export class Player {
     this.handSlots[handIndex] = { kind: 'melee', key };
     if (handIndex !== this.activeHandSlot) this.setActiveHandSlot(handIndex);
     else this._applyActiveHand();
-    this.melee.charging = false;
+    this.melee.chargeStartedAt = null;
+    this.melee.swingUntil = 0;
     return true;
   }
 
@@ -1262,7 +1247,7 @@ export class Player {
   /** Charging or mid-swing — skip idle breath on the held weapon. */
   isMeleeAnimating(time = 0) {
     if (!this.usesMeleeCombat()) return false;
-    return this.melee.charging || time < this.melee.swingUntil;
+    return this.melee.chargeStartedAt !== null || time < this.melee.swingUntil;
   }
 
   isAutomaticWeapon() {
@@ -1320,77 +1305,34 @@ export class Player {
     return HAND_MELEE;
   }
 
-  canMeleeCharge(time) {
-    if (this.isMeleeSwinging(time)) return false;
-    if (this.melee.charging) return false;
-    return true;
-  }
-
-  isMeleeCharging() {
-    return this.melee.charging;
-  }
-
   startMeleeCharge(time) {
-    const melee = this.getActiveMelee();
-    if (!melee || melee.noCharge) return false;
-    if (!this.canMeleeCharge(time)) return false;
-    this.melee.charging = true;
-    this.melee.chargeStart = time;
-    this.melee.swingCharge = 0;
-    return true;
-  }
-
-  startInstantMeleeSwing(time) {
-    const melee = this.getActiveMelee();
-    if (!melee || !this.canMeleeCharge(time)) return false;
-    this.melee.charging = false;
-    this.melee.swingCharge = 1;
-    this.melee.swingStart = time;
-    this.melee.swingUntil = time + melee.swingDuration;
-    this.melee.hitApplied = false;
-    return true;
-  }
-
-  releaseMeleeCharge(time) {
-    if (!this.melee.charging) return false;
-    this.melee.charging = false;
-    const melee = this.getActiveMelee();
-    if (!melee) return false;
-    const maxT = melee.maxChargeTime ?? 0.85;
-    const raw = Math.min(1, (time - this.melee.chargeStart) / maxT);
-    this.melee.swingCharge = Math.max(0.06, raw);
-    this.melee.swingStart = time;
-    const charge = this.melee.swingCharge;
-    const duration = melee.swingDuration * (0.7 + 0.55 * charge);
-    this.melee.swingUntil = time + duration;
-    this.melee.hitApplied = false;
+    if (!this.isMeleeActive() || this.melee.chargeStartedAt !== null
+      || this.isMeleeSwinging(time)) return false;
+    this.melee.chargeStartedAt = time;
     return true;
   }
 
   getMeleeChargeProgress(time) {
-    const melee = this.getActiveMelee();
-    if (!melee || melee.noCharge) return 0;
-    if (this.melee.charging) {
-      const maxT = melee.maxChargeTime ?? 0.85;
-      return Math.min(1, (time - this.melee.chargeStart) / maxT);
-    }
-    return this.melee.swingCharge;
+    if (this.melee.chargeStartedAt === null) return 0;
+    const duration = this.getActiveMelee()?.chargeDuration ?? 0.85;
+    return Math.max(0, Math.min(1, (time - this.melee.chargeStartedAt) / duration));
   }
 
-  getMeleeDamageMult(charge = this.melee.swingCharge) {
-    const melee = this.getActiveMelee();
-    if (!melee || melee.noCharge) return 1;
-    const minM = melee.minDamageMult ?? 0.35;
-    const maxM = melee.maxDamageMult ?? 1;
-    const c = Math.max(0, Math.min(1, charge));
-    return minM + c * (maxM - minM);
+  releaseMeleeCharge(time) {
+    if (this.melee.chargeStartedAt === null) return false;
+    const charge = Math.max(0.06, this.getMeleeChargeProgress(time));
+    this.melee.chargeStartedAt = null;
+    return this.startInstantMeleeSwing(time, charge);
   }
 
-  getMeleeSwingDuration() {
+  startInstantMeleeSwing(time, charge = 0) {
     const melee = this.getActiveMelee();
-    if (!melee) return 0;
-    const charge = this.melee.swingCharge;
-    return melee.swingDuration * (melee.noCharge ? 1 : (0.7 + 0.55 * charge));
+    if (!melee || this.isMeleeSwinging(time)) return false;
+    this.melee.swingCharge = charge;
+    this.melee.swingStart = time;
+    this.melee.swingUntil = time + melee.swingDuration * (this.isUnarmed() ? 1 : 0.7 + 0.55 * charge);
+    this.melee.hitApplied = false;
+    return true;
   }
 
   isMeleeSwinging(time) {
@@ -1399,93 +1341,37 @@ export class Player {
 
   getMeleeSwingT(time) {
     if (!this.isMeleeSwinging(time)) return 0;
-    const dur = this.getMeleeSwingDuration();
-    if (dur <= 0) return 0;
-    return Math.min(1, (time - this.melee.swingStart) / dur);
+    const duration = this.melee.swingUntil - this.melee.swingStart;
+    return Math.max(0, Math.min(1, (time - this.melee.swingStart) / duration));
   }
 
   isMeleeStrikeFrame(time) {
     if (!this.isMeleeSwinging(time) || this.melee.hitApplied) return false;
-    const melee = this.getActiveMelee();
-    if (!melee) return false;
-    const t = this.getMeleeSwingT(time);
-    const charge = this.melee.swingCharge;
-    const downEnd = (melee.swingDownRatio ?? 0.35) * (melee.noCharge ? 1 : (0.88 + 0.2 * (1 - charge)));
-    const strikeT = downEnd * (melee.noCharge ? 0.72 : (0.62 + 0.12 * charge));
-    return t >= strikeT;
+    return this.getMeleeSwingT(time) >= this.getActiveMelee().swingDownRatio * 0.72;
   }
 
-  _meleeDownEnd(charge = this.melee.swingCharge) {
+  getMeleeSwingPose(time) {
     const melee = this.getActiveMelee();
-    if (!melee) return 0.35;
-    return (melee.swingDownRatio ?? 0.35) * (melee.noCharge ? 1 : (0.88 + 0.2 * (1 - charge)));
-  }
-
-  _meleeAnimCurve(t) {
-    const charge = this.melee.swingCharge;
-    const downEnd = this._meleeDownEnd(charge);
-    if (t <= downEnd) {
-      const p = t / downEnd;
-      const pow = 2.4 + charge * 2.2;
-      const strike = 1 - (1 - p) ** pow;
-      return { strike, lift: strike * (0.25 + charge * 0.35) };
-    }
-    const p = (t - downEnd) / (1 - downEnd);
-    const ease = 1 - (1 - p) ** 3;
-    const liftBase = 0.25 + charge * 0.35;
-    return { strike: 1 - ease, lift: liftBase * (1 - ease) };
-  }
-
-  getMeleeBladeTilt(time) {
-    const melee = this.getActiveMelee();
-    if (!melee) return 0;
-    if (melee.noCharge) return 0;
-    if (this.melee.charging) {
+    if (!melee) return { tilt: 0, drop: 0, reach: 0 };
+    const raise = Math.PI / 2.4;
+    if (this.melee.chargeStartedAt !== null) {
       const charge = this.getMeleeChargeProgress(time);
-      const raise = (melee.maxRaiseAngle ?? Math.PI / 2.4) * charge;
-      return -raise;
+      return { tilt: -raise * charge, drop: -12 * charge, reach: 0 };
     }
+    if (!this.isMeleeSwinging(time)) return { tilt: 0, drop: 0, reach: 0 };
     const t = this.getMeleeSwingT(time);
-    if (t <= 0) return 0;
     const charge = this.melee.swingCharge;
-    const max = melee.swingAngle * (0.55 + 0.45 * charge);
-    const startRaise = (melee.maxRaiseAngle ?? Math.PI / 2.4) * charge;
-    const downEnd = this._meleeDownEnd(charge);
-
-    if (t <= downEnd) {
-      const p = t / downEnd;
-      const pow = 2.2 + charge * 2;
-      const ease = 1 - (1 - p) ** pow;
-      return -startRaise + (max + startRaise) * ease;
-    }
-    const p = (t - downEnd) / (1 - downEnd);
-    const ease = 1 - (1 - p) ** 3;
-    return max * (1 - ease);
-  }
-
-  getMeleeSwingDrop(time) {
-    const melee = this.getActiveMelee();
-    if (melee?.noCharge) return 0;
-    if (this.melee.charging) {
-      return -12 * this.getMeleeChargeProgress(time);
-    }
-    const t = this.getMeleeSwingT(time);
-    if (t <= 0) return 0;
-    const lift = this._meleeAnimCurve(t).lift;
-    return 14 * lift * (0.75 + this.melee.swingCharge * 0.55);
-  }
-
-  getMeleeSwingLunge(time) {
-    const melee = this.getActiveMelee();
-    if (melee?.noCharge) {
-      const t = this.getMeleeSwingT(time);
-      if (t <= 0) return 0;
-      return 0.52 * this._meleeAnimCurve(t).strike;
-    }
-    const t = this.getMeleeSwingT(time);
-    if (t <= 0) return 0;
-    const charge = this.melee.swingCharge;
-    return 0.14 * this._meleeAnimCurve(t).strike * (0.65 + charge * 0.65);
+    const peak = melee.swingDownRatio * (0.88 + 0.2 * (1 - charge));
+    const maxTilt = melee.swingAngle * (0.55 + 0.45 * charge);
+    const raisedTilt = -raise * charge;
+    const strike = t <= peak
+      ? 1 - (1 - t / peak) ** (2.4 + charge * 2.2)
+      : ((1 - t) / (1 - peak)) ** 3;
+    return {
+      tilt: t <= peak ? raisedTilt + (maxTilt - raisedTilt) * strike : maxTilt * strike,
+      drop: 14 * (0.25 + charge * 0.35) * (0.75 + charge * 0.55) * strike,
+      reach: 0.14 * (0.65 + charge * 0.65) * strike,
+    };
   }
 
   applyShootRecoil() {

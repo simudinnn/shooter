@@ -6242,3 +6242,59 @@ body.mobile-ui :is(#mobile-controls button, #mb-pause) { box-shadow: none !impor
   margin-top: 4px;
 }
 .weapon-tooltip-ammo-row > .weapon-tooltip-ammo { flex: 0 0 26px; margin: 0; }
+
+#desktop-hotbar {
+  position: absolute;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+body.mobile-ui #desktop-hotbar { display: none; }
+.desktop-hotbar-slot {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.desktop-hotbar-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  background: url('assets/ui/inv_slot.png') center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.desktop-hotbar-icon.active { outline: 2px solid #ffb10b; outline-offset: -2px; }
+.desktop-hotbar-icon > .mb-btn-icon {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+#desktop-hotbar button.desktop-hotbar-icon,
+body.game-active.mobile-ui #mobile-controls button.mb-hotbar.desktop-hotbar-icon {
+  width: clamp(52px, 7vmin, 68px);
+  height: clamp(52px, 7vmin, 68px);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  pointer-events: auto;
+  background: url('assets/ui/inv_slot.png') center / 100% 100% no-repeat;
+}
+body.game-active.mobile-ui #mobile-controls button.mb-hotbar.desktop-hotbar-icon {
+  width: clamp(58px, 13vmin, 68px);
+  height: clamp(58px, 13vmin, 68px);
+}
+#desktop-hotbar button.desktop-hotbar-icon {
+  width: clamp(66px, 8vmin, 76px);
+  height: clamp(66px, 8vmin, 76px);
+  cursor: pointer;
+}
+#mobile-hotbar .desktop-hotbar-icon.mb-active { outline: 2px solid #ffb10b; outline-offset: -2px; }
+#mobile-hotbar button.mb-hotbar.desktop-hotbar-icon > .mb-btn-icon { width: 78%; height: 78%; }
+
+.desktop-hotbar-icon { position: relative; }
+.desktop-hotbar-icon > .inv-stack-count { width: auto; height: auto; image-rendering: pixelated; }

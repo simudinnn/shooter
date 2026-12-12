@@ -89,44 +89,19 @@ export class InventoryUI {
     this.mainCluster = document.getElementById('inv-main-cluster');
     this.craftPanel = document.getElementById('craft-panel');
     this.craftToggleBtn = document.getElementById('inv-craft-toggle');
-    this.craftBgImg = document.getElementById('craft-panel-bg');
     this.craftPickerEl = document.getElementById('inv-craft-picker');
     this.craftCostGridEl = document.getElementById('inv-craft-cost-grid');
     this.craftBtnEl = document.getElementById('inv-craft-btn');
     preloadPixelTextAtlas();
-    this.bgImg = document.getElementById('inventory-bg');
     this.weaponsEl = document.getElementById('inv-weapons-grid');
     this.equipmentEl = document.getElementById('inv-equipment-grid');
     this.itemsEl = document.getElementById('inv-items-grid');
     this.chestPanelRoot = document.getElementById('chest-panel');
-    this.chestBgImg = document.getElementById('chest-panel-bg');
     this.chestEl = document.getElementById('inv-chest-grid');
     const takeAll = document.getElementById('inv-take-all');
     if (takeAll) {
       this._setBtnLabel(takeAll, 'Take all');
       takeAll.addEventListener('click', () => this._takeAllLoot());
-    }
-
-    if (this.bgImg) {
-      this.bgImg.addEventListener('error', () => {
-        if (this.bgImg.dataset.fallback) return;
-        this.bgImg.dataset.fallback = '1';
-        this.bgImg.src = InventoryUI.fallbackImage();
-      }, { once: true });
-    }
-    if (this.chestBgImg) {
-      this.chestBgImg.addEventListener('error', () => {
-        if (this.chestBgImg.dataset.fallback) return;
-        this.chestBgImg.dataset.fallback = '1';
-        this.chestBgImg.src = InventoryUI.fallbackChestImage();
-      }, { once: true });
-    }
-    if (this.craftBgImg) {
-      this.craftBgImg.addEventListener('error', () => {
-        if (this.craftBgImg.dataset.fallback) return;
-        this.craftBgImg.dataset.fallback = '1';
-        this.craftBgImg.src = InventoryUI.fallbackCraftImage();
-      }, { once: true });
     }
 
     this.backdrop = this.root?.querySelector('.inv-backdrop');
@@ -244,61 +219,6 @@ export class InventoryUI {
     this._hideContextMenu();
   }
 
-  static fallbackImage() {
-    const c = document.createElement('canvas');
-    c.width = 520;
-    c.height = 340;
-    const g = c.getContext('2d');
-    g.fillStyle = '#141c18';
-    g.fillRect(0, 0, 520, 340);
-    g.strokeStyle = '#f0a030';
-    g.lineWidth = 3;
-    g.strokeRect(6, 6, 508, 328);
-    g.fillStyle = '#1e2a24';
-    g.fillRect(16, 40, 200, 280);
-    g.fillRect(228, 40, 276, 280);
-    g.fillStyle = '#f0a030';
-    g.font = 'bold 14px monospace';
-    g.textAlign = 'left';
-    drawOutlinedCanvasText(g,'GEAR', 24, 32);
-    drawOutlinedCanvasText(g,'ITEMS', 236, 32);
-    return c.toDataURL('image/png');
-  }
-
-  static fallbackCraftImage() {
-    const c = document.createElement('canvas');
-    c.width = 380;
-    c.height = Math.round(380 * 170 / 260);
-    const g = c.getContext('2d');
-    g.fillStyle = '#141c18';
-    g.fillRect(0, 0, 380, c.height);
-    g.strokeStyle = '#c8a860';
-    g.lineWidth = 3;
-    g.strokeRect(6, 6, 368, c.height - 12);
-    g.fillStyle = '#1a2620';
-    g.fillRect(14, 28, 352, c.height - 40);
-    return c.toDataURL('image/png');
-  }
-
-  static fallbackChestImage() {
-    const c = document.createElement('canvas');
-    c.width = 300;
-    c.height = 220;
-    const g = c.getContext('2d');
-    g.fillStyle = '#141c18';
-    g.fillRect(0, 0, 300, 220);
-    g.strokeStyle = '#b4322d';
-    g.lineWidth = 3;
-    g.strokeRect(6, 6, 288, 208);
-    g.fillStyle = '#1c2622';
-    g.fillRect(16, 36, 268, 168);
-    g.fillStyle = '#c8a860';
-    g.font = 'bold 14px monospace';
-    g.textAlign = 'left';
-    drawOutlinedCanvasText(g,'CHEST', 24, 28);
-    return c.toDataURL('image/png');
-  }
-
   isOpen() { return this.open; }
   isChestMode() { return this.chestMode; }
   isCraftOpen() { return this.craftOpen; }
@@ -386,7 +306,10 @@ export class InventoryUI {
     this.animating = true;
     this.selectedSlot = null;
     this.selectedChestSlot = null;
-    this.game.player?.melee && (this.game.player.melee.charging = false);
+    if (this.game.player?.melee) {
+      this.game.player.melee.chargeStartedAt = null;
+      this.game.player.melee.swingUntil = 0;
+    }
     this.game.mouseDown = false;
     this.game.prevMouseDown = false;
     this.root?.classList.remove('hidden');
@@ -1391,19 +1314,19 @@ export class InventoryUI {
     },true);
   }
 
-  findQuickUseSlot(healingOnly = false) {
+  findQuickUseSlot() {
     const player = this.game.player;
-    return player?.itemSlots.findIndex((item, index) => {
+    if (!player) return -1;
+    return player.itemSlots.findIndex((item, index) => {
       if (!item || !player.isItemSlotUnlocked(index)) return false;
-      const consumable = normalizeConsumableItem(item);
-      if (healingOnly) return consumable && (getConsumableHealAmount(item.key) > 0 || item.key === 'vaccine');
-      return Boolean(consumable || isAccessItem(item) || normalizeThrowableItem(item)
+      if (normalizeConsumableItem(item)) return true;
+      return Boolean(isAccessItem(item) || normalizeThrowableItem(item)
         || (item.kind === 'material' && PLACEABLE_TOOLS.includes(item.key)));
-    }) ?? -1;
+    });
   }
 
-  quickUse(healingOnly = false) {
-    const index = this.findQuickUseSlot(healingOnly);
+  quickUse() {
+    const index = this.findQuickUseSlot();
     if (index >= 0) this._useConsumable(this.game.player, index);
   }
 
@@ -1428,7 +1351,7 @@ export class InventoryUI {
       this.pendingHeal = { player, index, item, key: normalized.key, duration, remaining: duration };
       const time = performance.now() / 1000;
       player.cancelReload(time);
-      player.melee.charging = false;
+      player.melee.chargeStartedAt = null;
       player.melee.swingUntil = time;
       this.close();
       return true;
