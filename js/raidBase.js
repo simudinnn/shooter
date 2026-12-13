@@ -1,4 +1,4 @@
-import { SPECIAL_AMMO_BOXES, ammoSpritePath, getWeaponAmmoType } from './ammo.js';
+import { SPECIAL_AMMO_BOXES, ammoFamily, AMMO_TYPES, ammoSpritePath, getWeaponAmmoType } from './ammo.js';
 import { showPackRewards } from './packRewards.js';
 import { blueprintOnlyWeapon, resolveBlueprint, DISPLAY_ONLY_GUNS, BLUEPRINT_SUPPLIES, blueprintUnlockId } from './blueprints.js';
 import { bindTouchSelection } from './touchSelection.js';
@@ -130,7 +130,7 @@ export function deployProfile(profile) {
   return { ...profile, kit, deployed: true, raidCheckpoint: { carried: profile.kit, seconds: 0, kills: 0, raiderKills: 0 } };
 }
 
-export function extractProfile(profile, player, kills) {
+export function extractProfile(profile, player, kills, night = false) {
   const kit = capturePlayerState(player);
   for (const item of [...kit.equipmentSlots, ...kit.handSlots]) {
     if (item && ['equipment', 'weapon', 'melee'].includes(item.kind)) {
@@ -141,7 +141,10 @@ export function extractProfile(profile, player, kills) {
     ...profile,
     deployed: false,
     ...Object.fromEntries(['chestsSearched','packsOpened','healsUsed','trapsPlaced','extractedRaiderKills','extractedSpitterKills'].map(key=>[key,(profile[key]??0)+(player.raidStats?.[key]??0)])),
-    xp: profile.xp + 120 + kills * 25,
+    xp: profile.xp + Math.round((120 + kills * 25) * (night ? 1.5 : 1)),
+    nightExtractions: (profile.nightExtractions ?? 0) + Number(night),
+    nightZombieKills: (profile.nightZombieKills ?? 0) + (night ? kills : 0),
+    nightRaiderKills: (profile.nightRaiderKills ?? 0) + (night ? player.raidStats?.extractedRaiderKills ?? 0 : 0),
     extractedKills: profile.extractedKills + kills,
     extractions: profile.extractions + 1,
     kit,
@@ -183,13 +186,16 @@ for (const ammo of Object.values(SPECIAL_AMMO_BOXES)) {
 const FEATURED_SHOP_COLOR = '#c18af6';
 const FEATURED_SHOP = [
   ...SHOP.filter(offer => SPECIAL_AMMO_BOXES[offer.item.key]
-    || ['fal', 'm24', 'famas', 'military_vest', 'backpack3', 'grenade', 'vaccine'].includes(offer.item.key))
-    .map(offer => ({ ...offer, price: Math.max(300, offer.price) })),
+    || ['fal', 'm24', 'famas', 'military_vest', 'backpack3', 'grenade', 'vaccine'].includes(offer.item.key)),
   { item: { kind: 'material', key: 'radar', amount: 1 }, price: 480 },
   { item: { kind: 'material', key: 'keycard', tier: 2, amount: 1 }, price: 440 },
   { item: { kind: 'material', key: 'keycard', tier: 3, amount: 1 }, price: 720 },
   { item: { kind: 'melee', key: 'metal_bat' }, price: 350 },
-].filter(Boolean);
+].map(offer => {
+  const catalog = SHOP.find(entry => entry.item.kind === offer.item.kind && entry.item.key === offer.item.key
+    && (entry.item.tier ?? 1) === (offer.item.tier ?? 1));
+  return catalog ? { ...offer, price: catalog.price } : offer;
+});
 
 function featuredShopWindow(now = Date.now()) {
   const start = new Date(now);
@@ -261,6 +267,9 @@ const CHALLENGES = [
 ];
 const ROTATION_MS=24*60*60*1000;
 const ROTATING_CHALLENGES=[
+ {title:'Night Shift',metric:'nightExtractions',goal:2,xp:185,cash:60},
+ {title:'After Dark',metric:'nightZombieKills',goal:8,xp:220,cash:90},
+ {title:'Night Patrol',metric:'nightRaiderKills',goal:2,xp:210,item:{kind:'material',key:'military_pack',tier:2,amount:1}},
  {title:'Quick Return',metric:'extractions',goal:2,xp:115,cash:25,item:{kind:'material',key:'key',amount:1}},
  {title:'Clear the Street',metric:'extractedRaiderKills',goal:3,xp:170,item:{kind:'material',key:'keycard',tier:1,amount:1}},
  {title:'Supply Search',metric:'chestsSearched',goal:6,xp:135,item:{kind:'consumable',key:'bandage',amount:3}},
@@ -275,6 +284,9 @@ const ROTATING_CHALLENGES=[
 function challengeDescription({ metric, goal }) {
   const plural = one => goal + ' ' + (goal === 1 ? one : one + 's');
   switch (metric) {
+    case 'nightExtractions': return 'Extract from ' + plural('night raid') + '.';
+    case 'nightZombieKills': return 'Defeat ' + plural('zombie') + ' at night and extract.';
+    case 'nightRaiderKills': return 'Defeat ' + plural('raider') + ' at night and extract.';
     case 'extractions': return 'Extract from ' + plural('raid') + '.';
     case 'extractedKills': return 'Defeat ' + plural('zombie') + ' and extract.';
     case 'extractedSpitterKills': return 'Defeat ' + plural('Spitter') + ' and extract.';
@@ -685,6 +697,9 @@ export class RaidBase {
       const uppercase = label.matches('h2, nav button, #raid-settings-open, #raid-deploy, #raid-deploy-confirm');
       this.pixelLabel(label, uppercase ? text.toUpperCase() : text, label.matches('p') ? 320 : undefined);
     }
+    for (const label of root.querySelectorAll('.raid-time-picker > span')) {
+      this.pixelLabel(label, label.textContent.trim(), undefined, '#e4ce9b');
+    }
     root.addEventListener('click', () => this.startMusic(true));
     root.addEventListener('keydown', () => this.startMusic(true));
     root.querySelector('#raid-deploy').addEventListener('click', () => {
@@ -698,9 +713,19 @@ export class RaidBase {
       this.render();
     });
     root.querySelector('#raid-deploy-cancel').addEventListener('click', () => this.deployDialog.close());
+    const nightToggle = root.querySelector('#raid-night-toggle');
+    const raidTimeKey = 'raid-preferred-time';
+    try {
+      nightToggle.checked = localStorage.getItem(raidTimeKey) === 'night';
+    } catch {}
+    nightToggle.addEventListener('change', () => {
+      try {
+        localStorage.setItem(raidTimeKey, nightToggle.checked ? 'night' : 'day');
+      } catch {}
+    });
     root.querySelector('#raid-deploy-confirm').addEventListener('click', () => {
       this.deployDialog.close();
-      deploy();
+      deploy(nightToggle.checked ? 'night' : 'day');
     });
     this.deployDialog.addEventListener('close', () => {
       this.workspace.append(this.stashPanel, this.selection);
@@ -1897,17 +1922,27 @@ export class RaidBase {
       if (line.textContent) this.pixelLabel(line, line.textContent, 250);
     }
     if (item.kind === 'weapon' && WEAPONS[item.key]) {
-      const ammoType = getWeaponAmmoType(item.key);
-      const icon = document.createElement('img');
-      icon.className = 'weapon-tooltip-ammo';
-      icon.src = ammoSpritePath(ammoType);
-      icon.alt = ammoType + ' ammo';
-      const requirement = document.createElement('span');
-      requirement.className = 'weapon-tooltip-ammo-row';
-      const label = createPixelTextImg('Required ammo:', PIXEL_TEXT_SCALE_SM);
-      label.alt = 'Required ammo:';
-      requirement.append(label, icon);
-      description.append(requirement);
+      const required = getWeaponAmmoType(item.key);
+      const loaded = ammoFamily(item.loadedAmmoType) === required ? item.loadedAmmoType : required;
+      const rows = [
+        ['Required ammo:', required],
+        [item.ammo > 0 ? 'Loaded ammo:' : 'Loaded ammo: Empty', item.ammo > 0 ? loaded : null],
+      ];
+      for (const [text, ammoType] of rows) {
+        const row = document.createElement('span');
+        row.className = 'weapon-tooltip-ammo-row';
+        const label = createPixelTextImg(text, PIXEL_TEXT_SCALE_SM);
+        label.alt = text;
+        row.append(label);
+        if (ammoType) {
+          const icon = document.createElement('img');
+          icon.className = 'weapon-tooltip-ammo';
+          icon.src = ammoSpritePath(ammoType);
+          icon.alt = AMMO_TYPES[ammoType]?.name ?? 'Ammo';
+          row.append(icon);
+        }
+        description.append(row);
+      }
     }
     title.className = 'inv-context-title';
     description.classList.add('inv-context-desc');

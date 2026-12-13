@@ -62,7 +62,7 @@ export class ChestManager {
         x: pos.x,
         z: pos.z,
         variant: rollChestVariant(),
-        slots: rollChestLoot().map(item => resolveBlueprint(item, this.world.shopBlueprints)),
+        slots: rollChestLoot(undefined, this.world.nightRaid).map(item => resolveBlueprint(item, this.world.shopBlueprints)),
         opened: false,
         homeCx: chunk.cx,
         homeCz: chunk.cz,

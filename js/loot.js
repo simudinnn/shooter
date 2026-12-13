@@ -283,13 +283,14 @@ function getChestLootOptions() {
 }
 
 /** One chest slot — empty, material, ammo, bandage, melee, or gun. */
-export function rollChestLootSlot() {
+export function rollChestLootSlot(night = false) {
   const options = getChestLootOptions();
-  let total = LOOT_EMPTY_WEIGHT;
+  const emptyWeight = night ? LOOT_EMPTY_WEIGHT * 0.68 : LOOT_EMPTY_WEIGHT;
+  let total = emptyWeight;
   for (const opt of options) total += opt.weight;
 
   let roll = Math.random() * total;
-  roll -= LOOT_EMPTY_WEIGHT;
+  roll -= emptyWeight;
   if (roll <= 0) return null;
 
   for (const opt of options) {
@@ -340,10 +341,10 @@ export function rollChestVariant() {
 }
 
 /** Roll loot for one chest — uses Math.random so each deploy differs. */
-export function rollChestLoot(variant = 'chest_wood') {
+export function rollChestLoot(variant = 'chest_wood', night = false) {
   const slots = Array(CHEST_SLOT_COUNT).fill(null);
   for (let i = 0; i < CHEST_SLOT_COUNT; i++) {
-    slots[i] = rollChestLootSlot();
+    slots[i] = rollChestLootSlot(night);
   }
   if (variant==='chest_crate') {
     const valuable=()=>({kind:'material',key:['electrical_comp','phone','electrical_trans','fuel','industrial_pack','laptop','keycard'][Math.floor(Math.random()*7)],amount:1});
@@ -352,18 +353,27 @@ export function rollChestLoot(variant = 'chest_wood') {
   if (['chest_military','chest_millitary'].includes(variant)) {
     const key=['m16','famas','fal','m24'][Math.floor(Math.random()*4)];
     const rareRoll = Math.random();
-    slots[0] = rareRoll < 0.05
+    slots[0] = rareRoll < (night ? 0.10 : 0.05)
       ? { kind: 'weapon', key, ammo: WEAPONS[key].magSize, durability: 70 + Math.floor(Math.random() * 21) }
-      : rareRoll < 0.29
+      : rareRoll < (night ? 0.42 : 0.29)
         ? resolveBlueprint({ kind: 'material', key: 'blueprint', blueprintWeapon: key, amount: 1 })
         : { kind: 'material', key: 'military_comp', amount: 1 };
     slots[1]={kind:'ammo',ammoType:WEAPONS[key].ammoType??(key==='m24'?'sniper':'rifle'),amount:30};
-    if (Math.random() < 0.08) {
+    if (Math.random() < (night ? 0.16 : 0.08)) {
       const keys = Object.keys(SPECIAL_AMMO_BOXES);
       slots[1] = { kind: 'material', key: keys[Math.floor(Math.random() * keys.length)], amount: 1 };
     }
     slots[2]={kind:'material',key:'military_pack',tier:Math.random()<0.12?3:Math.random()<0.55?2:1,amount:1};
     slots[3]=Math.random()<0.5?{kind:'consumable',key:'medkit',amount:1}:{kind:'material',key:Math.random()<0.3?'keycard':'electrical_comp',amount:1};
+  }
+  if (night && Math.random() < 0.32) {
+    const index = slots.findIndex(slot => !slot);
+    if (index >= 0) {
+      const keys = ['laptop', 'jewlery', 'electrical_trans', 'industrial_pack', 'keycard'];
+      const key = keys[Math.floor(Math.random() * keys.length)];
+      slots[index] = { kind: 'material', key, amount: 1,
+        ...(['industrial_pack', 'keycard'].includes(key) ? { tier: 2 } : {}) };
+    }
   }
   return slots;
 }

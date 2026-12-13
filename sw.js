@@ -1,4 +1,4 @@
-const CACHE = 'robot-ruins-v748';
+const CACHE = 'robot-ruins-v773';
 // Bundled game files, including content first requested during a raid.
 const OFFLINE_FILES = [
   "./index.html",

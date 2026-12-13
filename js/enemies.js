@@ -49,7 +49,7 @@ export class Robot {
     this.angle = Math.random() * Math.PI * 2;
     const waveScale = 1 + (wave - 1) * 0.1;
     const spitter = type === 'spitter';
-    const speedMultiplier = spitter ? 0.78 : 1;
+    const speedMultiplier = spitter ? 0.70 : isZombieType(type) ? 0.9 : 1;
     this.health = Math.floor((spitter ? 80 : 60) * waveScale);
     this.maxHealth = this.health;
     this.alive = true;
@@ -1002,7 +1002,10 @@ export class Raider extends Robot {
       if (candidate === this || candidate.type === 'raider' || !candidate.alive || candidate.emerging) continue;
       const distance = Math.hypot(candidate.x - this.x, candidate.z - this.z);
       const score = distance + (candidate === player || candidate.type === 'raider' ? 0 : 24);
-      if (distance >= 30 || score >= secondScore || !hasCombatSight(world, this, candidate)) continue;
+      if (distance >= 30 || score >= secondScore) continue;
+      const visible = candidate === player ? canEnemySeePlayer(this, player, world, buildings, 30)
+        : hasCombatSight(world, this, candidate);
+      if (!visible) continue;
       if (score >= bestScore) {
         secondScore = score;
         continue;
@@ -1116,7 +1119,13 @@ export class Raider extends Robot {
       }
     } else {
       this.fireCooldown = Math.max(this.fireCooldown, 0.4);
-      this._patrolGuardPost(dt, world, robots, buildings, time);
+      const heard = this.heardPlayerAt;
+      if (heard && time < heard.until && Math.hypot(heard.x - this.x, heard.z - this.z) > 2) {
+        this._runToward(dt, heard, world, robots, buildings, time, 0.75);
+      } else {
+        this.heardPlayerAt = null;
+        this._patrolGuardPost(dt, world, robots, buildings, time);
+      }
     }
     const moving = didDisplace(startX, startZ, this.x, this.z, MOTION_IDLE_EPS);
     this.isMoving = moving;

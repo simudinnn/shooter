@@ -143,7 +143,14 @@
           <div class="raid-deploy-review"></div>
           <footer>
             <button type="button" id="raid-deploy-cancel" class="ui-slice-button">Back</button>
-            <button type="button" id="raid-deploy-confirm" class="ui-slice-button">Deploy now</button>
+            <div class="raid-deploy-actions">
+              <label class="raid-time-picker" for="raid-night-toggle">
+                <span>DAY</span>
+                <input type="checkbox" role="switch" id="raid-night-toggle" aria-label="Night raid">
+                <span>NIGHT</span>
+              </label>
+              <button type="button" id="raid-deploy-confirm" class="ui-slice-button">Deploy now</button>
+            </div>
           </footer>
         </dialog>
       </section>

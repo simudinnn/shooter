@@ -9,7 +9,7 @@ const totalSpawnWeight = 100 + customSpawnEntries.reduce((sum, [, entry]) => sum
 
 function pickEnemyType(roll) {
   let weight = roll * totalSpawnWeight;
-  if (weight < 100) return weight < 25 ? 'spitter' : 'spider';
+  if (weight < 100) return weight < 27 ? 'spitter' : 'spider';
   weight -= 100;
   for (const [type, entry] of customSpawnEntries) {
     weight -= entry.spawnWeight;
@@ -24,10 +24,10 @@ export const ENTITY_CHUNK_RADIUS = 4;
 export const ENTITY_DESPAWN_DIST = ENTITY_CHUNK_RADIUS * CHUNK_WORLD + 40;
 
 /** Soft caps within despawn range — keeps the world from flooding. */
-export const MAX_NEARBY_SPIDERS = 44;
+export const MAX_NEARBY_SPIDERS = 52;
 export const MAX_NEARBY_CHESTS = 10;
 /** Wilderness per-chunk spawn chance (away from towns). */
-export const SPIDER_CHUNK_CHANCE = 0.42;
+export const SPIDER_CHUNK_CHANCE = 0.57;
 /** Per-chunk spawn chance in the town outskirts ring. */
 export const SPIDER_TOWN_RING_CHANCE = 0.98;
 /** World units — prefer robot spawns in this annulus around a town anchor. */
@@ -152,9 +152,9 @@ export class ChunkEntityManager {
   _robotSpawnChanceForChunk(centerX, centerZ) {
     const near = this._nearestTown(centerX, centerZ);
     if (!near) return SPIDER_CHUNK_CHANCE;
-    if (near.dist < TOWN_ROBOT_RING_MIN * 0.55) return 0.12;
+    if (near.dist < TOWN_ROBOT_RING_MIN * 0.55) return 0.18;
     if (near.dist <= TOWN_ROBOT_RING_MAX) return SPIDER_TOWN_RING_CHANCE;
-    if (near.dist <= TOWN_ROBOT_RING_MAX * 1.8) return 0.22;
+    if (near.dist <= TOWN_ROBOT_RING_MAX * 1.8) return 0.32;
     return SPIDER_CHUNK_CHANCE;
   }
 
@@ -376,13 +376,13 @@ export class ChunkEntityManager {
     }
 
     const roll = hash01(chunk.cx * 7 + 13, chunk.cz * 11 + 29);
-    const spawnChance = Math.min(1, this._robotSpawnChanceForChunk(center.x, center.z) * 1.25);
+    const spawnChance = Math.min(1, this._robotSpawnChanceForChunk(center.x, center.z) * (this.world.nightRaid ? 1.75 : 1.25));
     if (roll >= spawnChance) {
       chunk.spidersSpawned = true;
       return;
     }
 
-    if (this._countNearbySpiders(player) >= MAX_NEARBY_SPIDERS) return;
+    if (this._countNearbySpiders(player) >= MAX_NEARBY_SPIDERS + (this.world.nightRaid ? 14 : 0)) return;
 
     const typeRoll = hash01(chunk.cx * 31 + 47, chunk.cz * 41 + 53);
     const type = pickEnemyType(typeRoll);

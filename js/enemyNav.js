@@ -1103,12 +1103,13 @@ export function isEnemyOnPlayerScreen(robot, player) {
     && Math.abs(robot.z - player.z) <= INTERNAL_H / (2 * PPU);
 }
 
-export function hearPlayerGunshot(robot, player) {
+export function hearPlayerNoise(robot, player, radius, time = 0) {
   if (!robot.alive || robot.emerging || robot.passive || robot.chasing || robot.aggroByHit) return;
-  const baseRange = robot.detectRange ?? (robot.type === 'scout' ? SCOUT_DETECT_RANGE : SPIDER_DETECT_RANGE);
-  const distance = Math.hypot(robot.x - player.x, robot.z - player.z);
-  if (distance < getEnemyDetectRange(robot, player, baseRange) || distance > 48
-    || !isEnemyOnPlayerScreen(robot, player)) return;
+  if (Math.hypot(robot.x - player.x, robot.z - player.z) > radius) return;
+  if (robot.type === 'raider') {
+    robot.heardPlayerAt = { x: player.x, z: player.z, until: time + 4 };
+    return;
+  }
   robot.chasing = true;
   robot.heardNoise = true;
   robot.searchPhase = 'investigate';
@@ -1119,9 +1120,15 @@ export function hearPlayerGunshot(robot, player) {
 }
 
 export function canEnemySeePlayer(robot, player, world, buildings, detectRange) {
-  const dist = Math.hypot(player.x - robot.x, player.z - robot.z);
+  const dx = player.x - robot.x;
+  const dz = player.z - robot.z;
+  const dist = Math.hypot(dx, dz);
   if (dist >= detectRange || !isEnemyOnPlayerScreen(robot, player)) return false;
-
+  const facing = (dx * Math.sin(robot.angle) + dz * Math.cos(robot.angle)) / Math.max(0.001, dist);
+  const inHeadlamp = dist < (player.headlampRange ?? 0)
+    && (-dx * Math.sin(player.angle) - dz * Math.cos(player.angle)) > dist * 0.91;
+  const closeRange = Math.max(2.4, detectRange * (facing < -0.25 ? 0.23 : 0.55));
+  if (!inHeadlamp && !robot.chasing && !robot.aggroByHit && facing < 0.28 && dist > closeRange) return false;
   return hasCombatSight(world, robot, player);
 }
 

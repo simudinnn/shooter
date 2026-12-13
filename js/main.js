@@ -22,7 +22,7 @@ import {
 import { SoundManager } from './audio.js';
 import { ItemManager } from './items.js';
 import { GroundDropManager, GROUND_DROP_DISPLAY_PX, GROUND_DROP_RES_PX } from './groundDrops.js';
-import { hearPlayerGunshot, hasCombatSight } from './enemyNav.js';
+import { hearPlayerNoise, hasCombatSight } from './enemyNav.js';
 import { ChestManager, CHEST_DRAW_SCALE, CHEST_OPAQUE_HALF_W, CHEST_OPAQUE_HALF_H, CHEST_DRAW_PIVOT } from './chests.js';
 import {
   BuildingManager,
@@ -54,7 +54,7 @@ import { createBulletCasing, createBloodSplatter, createRobotHitSparks, createRo
 import { VirtualJoystick } from './joystick.js';
 import { InventoryUI, INV_CURSOR_SRC } from './inventory.js';
 import { getWeaponAmmoType, AMMO_TYPES } from './ammo.js';
-import { DayNightCycle } from './dayNight.js';
+import { DayNightCycle, applyNightOverlay } from './dayNight.js';
 import { getWorldBoundsWorld } from './highwayGen.js';
 import { followMovingAxis, worldToScreen, camPixelsFromPlayer, drawPixelEllipseShadow, PPU, INTERNAL_W, INTERNAL_H, RENDER_SCALE } from './renderConfig.js';
 import {
@@ -145,7 +145,7 @@ class Game {
     this._bindEvents();
     this.raidBase = new RaidBase(document.getElementById('raid-base'), {
       save: (profile) => this._writeRaidProfile(profile),
-      deploy: () => this._deployRaid(),
+      deploy: (mode) => this._deployRaid(mode),
       playUi: (name) => this.audio.playUi(name),
       setSound: (enabled, volume) => this.audio.setEnabled(enabled, volume),
     });
@@ -639,7 +639,7 @@ class Game {
     });
   }
 
-  async _deployRaid() {
+  async _deployRaid(mode = 'day') {
     if (this._deploying || this.running) return;
     let raidMap = null;
     this._deploying = true;
@@ -663,7 +663,7 @@ class Game {
     this._showLoadingScreen();
     try {
       await this._paintLoadingProgress(0.08, 'Preparing raid…');
-      await this._bootGame(null, previous.kit, raidMap);
+      await this._bootGame(null, previous.kit, raidMap, mode);
       if (raidMap?.warnings.size) {
         const names = [...raidMap.warnings].slice(0, 3).join(', ');
         const rest = raidMap.warnings.size - 3;
@@ -764,7 +764,7 @@ class Game {
     this._clearKeyboardInput();
     const { raidCheckpoint: _checkpoint, ...previous } = this.raidProfile;
     const carried = capturePlayerState(this.player);
-    const next = extracted ? extractProfile(previous, this.player, this.kills) : loseRaidProfile(previous);
+    const next = extracted ? extractProfile(previous, this.player, this.kills, this.world.nightRaid) : loseRaidProfile(previous);
     const saved = this._writeRaidProfile(next);
     this.raidProfile = next;
     this.hatches = [];
@@ -1462,7 +1462,7 @@ class Game {
     return z + 0.04;
   }
 
-  async _bootGame(saveData = null, raidKit = null, raidMap = null) {
+  async _bootGame(saveData = null, raidKit = null, raidMap = null, mode = 'day') {
     const isSaveLoad = !!saveData;
     if (!isSaveLoad) {
       this._beginSpawnReveal();
@@ -1486,7 +1486,8 @@ class Game {
       raidMap.generatedFromStructures=true;
     }
     this._treeFadeAlpha.clear();
-    this.world = raidMap ? new AuthoredRaidWorld(raidMap, { bakeShadows: BAKED_SHADOWS }) : new World();
+    this.world = raidMap ? new AuthoredRaidWorld(raidMap, { bakeShadows: BAKED_SHADOWS && mode !== 'night' }) : new World();
+    this.world.nightRaid = mode === 'night';
     this.world.shopBlueprints = this.raidProfile?.shopBlueprints ?? [];
     this.world.setSpriteBank(this.sprites);
     await this.world.build();
@@ -1519,11 +1520,13 @@ class Game {
     this._toolPositions = new WeakMap();
     this._radarNextUpdate=0;
     this.dayNight = new DayNightCycle();
+    this._muzzleFlashes = [];
+    if (raidKit) this.dayNight.startRaid(mode);
     this._interactHighlight = null;
 
     if (raidMap) {
       for (const chest of this.world.mapChests) {
-        this.chests.restoreInBuilding({ ...chest, slots: rollChestLoot(chest.variant) }, {}, {...chest,authored:true});
+        this.chests.restoreInBuilding({ ...chest, slots: rollChestLoot(chest.variant, this.world.nightRaid) }, {}, {...chest,authored:true});
       }
       for (const { x, y, item } of raidMap.layers.loot) {
         this.groundDrops.dropAt((x + 0.5) * TILE, (y + 0.5) * TILE, resolveBlueprint(item, this.world.shopBlueprints), null, { preserve: true, exact: true });
@@ -1689,6 +1692,8 @@ class Game {
       this.world.touchChunksAround(this.player.x, this.player.z, 5, { budget: 1 });
     }
     this.buildings?.update(this.player, dt);
+    this.player.headlampRange = this.dayNight.getNightFactor() > 0.01
+      ? Math.min(INTERNAL_W, INTERNAL_H) * 0.58 / PPU : 0;
 
     if (this.player?.alive && this.world && !this._isSpawnRevealActive()) {
       const view = this.getViewBoundsWorld();
@@ -1713,7 +1718,7 @@ class Game {
       const stickMag = Math.hypot(this.touchMove.x, this.touchMove.z);
       const usingStick = stickMag > MOBILE_STICK_DEADZONE;
 
-      const heavyTool = healing || this.player.getWeapon()?.reloading || this.heldThrowable?.key === 'gas_bottle' || this.heldThrowable?.key === 'barbed_wire';
+      const heavyTool = healing || this.heldThrowable?.key === 'gas_bottle' || this.heldThrowable?.key === 'barbed_wire';
       const sprintInput = !heavyTool && this._isShiftHeld();
       const wantsMove = moveX !== 0 || moveZ !== 0;
       const playerPrevX = this.player.x;
@@ -1807,6 +1812,8 @@ class Game {
           for (let s = Math.max(this._lastWalkStep + 1, 1); s <= walkStep; s++) {
             if (s % 2 === 0) {
               this.audio.footstep(this.player.isSprinting);
+              const radius = this.player.isSprinting ? 13 : 3.5;
+              for (const enemy of this.robots) hearPlayerNoise(enemy, this.player, radius, time);
             }
           }
           this._lastWalkStep = walkStep;
@@ -1829,7 +1836,11 @@ class Game {
         : fireEdge;
 
       if (this.heldThrowable) {
-        if (fireEdge && !this.mobile) this._throwHeldItem();
+        if (fireEdge && !this.mobile) {
+          this._throwHeldItem();
+          // The held button belongs to the throw or placement, even after the gun returns.
+          this.mouseDown = false;
+        }
       } else if (this.player.usesMeleeCombat()) {
         if (this.player.isUnarmed()) {
           if (fireEdge && this.player.startInstantMeleeSwing(time)) this._handRestAt = time + 1;
@@ -1884,6 +1895,8 @@ class Game {
     for (const robot of [...this.robots]) {
       if (!robot.alive) continue;
       if (!pointInViewBounds(simView, robot.x, robot.z, simPad)) continue;
+      this._updateEnemyBurn(robot, time);
+      if (!robot.alive) continue;
       const previousX = robot.x;
       const previousZ = robot.z;
       const moved = () => Math.hypot(robot.x - previousX, robot.z - previousZ) > dt * 0.15;
@@ -1931,20 +1944,6 @@ class Game {
           || !hasCombatSight(this.world, robot, raider)) continue;
         target = raider;
         targetRange = distance;
-      }
-      const burning = robot.burn;
-      if (robot.alive && burning && time < burning.until && time >= burning.nextFlame) {
-        this.particles.push(...createRobotFire(robot.x, robot.z, robot.radius * 0.65));
-        burning.nextFlame = time + 0.08 + Math.random() * 0.15;
-      }
-      if (robot.burn?.ticks && time >= robot.burn.nextTick) {
-        const burn = robot.burn;
-        while (robot.alive && burn.ticks > 0 && time >= burn.nextTick) {
-          burn.nextTick += 0.5;
-          burn.ticks--;
-          this._damageRobot(robot, 4, burn.x, burn.z);
-        }
-        if (!robot.alive) continue;
       }
       robot.combatTarget = target;
       robot.update(dt, target, this.world, this.robots, (r) => {
@@ -2369,6 +2368,7 @@ class Game {
     }
     const weapon = WEAPONS[raider.weaponKey];
     raider.shotFlashUntil = time + 0.075;
+    this._addMuzzleFlash(raider, angle, time);
     const aim = gunAimTransform(angle, raider._flipX);
     const hold = GUN_HOLD_OFFSET + gunPivotHoldOffset(aim.angle);
     const gunZ = raider.z + Math.cos(angle) * hold;
@@ -2395,6 +2395,21 @@ class Game {
       : Math.max(0.48, weapon.fireRate) + Math.random() * 0.25;
   }
 
+  _updateEnemyBurn(robot, time) {
+    const burn = robot.burn;
+    if (!burn) return;
+    if (time < burn.until && time >= burn.nextFlame) {
+      this.particles.push(...createRobotFire(robot.x, robot.z, robot.radius * 0.65));
+      burn.nextFlame = time + 0.08 + Math.random() * 0.15;
+    }
+    while (robot.alive && burn.ticks > 0 && time >= burn.nextTick) {
+      burn.nextTick += 0.5;
+      burn.ticks--;
+      this._damageRobot(robot, 4, burn.x, burn.z, null, burn.playerCredit);
+    }
+    if (!burn.ticks && time >= burn.until) robot.burn = null;
+  }
+
   _damageRobot(robot, damage, fromX, fromZ, bullet = null, playerCredit = true) {
     if (!robot.applyHit(damage, fromX, fromZ, this.world, {
       fromBullet: !!bullet,
@@ -2412,17 +2427,30 @@ class Game {
     if (bullet) bullet.active = false;
     if (!robot.alive) {
       if (isRaider) {
-        if (playerCredit) {this.raiderKills++;if(this.player.raidStats)this.player.raidStats.extractedRaiderKills=(this.player.raidStats.extractedRaiderKills??0)+1;}
+        if (playerCredit) {
+          this.raiderKills++;
+          const stats = this.player.raidStats;
+          if (stats) {
+            stats.extractedRaiderKills = (stats.extractedRaiderKills ?? 0) + 1;
+            if (this.world.nightRaid) stats.nightRaiderKills = stats.extractedRaiderKills;
+          }
+        }
         const weapon = WEAPONS[robot.weaponKey];
+        const night = this.world.nightRaid;
         const loot = [
-          ...robot.loot.filter(item=>item&&Math.random()<0.45),
-          ...(Math.random() < 0.13 ? [{
+          ...robot.loot.filter(item=>item&&Math.random()<(night ? 0.72 : 0.45)),
+          ...(Math.random() < (night ? 0.23 : 0.13) ? [{
             kind: weapon ? 'weapon' : 'melee', key: robot.weaponKey, durability: 45 + Math.floor(Math.random() * 31),
             ...(weapon && { ammo: robot.ammo }),
           }] : []),
           ...(robot.bandages>0&&Math.random()<0.28?[{kind:'consumable',key:'bandage',amount:1}]:[]),
           ...(weapon&&Math.random()<0.35?[{kind:'ammo',ammoType:getWeaponAmmoType(robot.weaponKey),amount:Math.min(12,robot.ammo??0)}].filter(item=>item.amount>0):[]),
         ];
+        if (night && Math.random() < 0.35) {
+          loot.push(Math.random() < 0.55
+            ? { kind: 'material', key: 'military_pack', tier: 2, amount: 1 }
+            : { kind: 'material', key: 'keycard', tier: 2, amount: 1 });
+        }
         const suppliesRoll = Math.random();
         if (suppliesRoll < 0.12) loot.push({ kind: 'material', key: 'key', amount: 1 });
         else if (suppliesRoll < 0.24) loot.push({ kind: 'consumable', key: 'armor_plate', amount: 1 });
@@ -2435,6 +2463,7 @@ class Game {
       }
       if (playerCredit) {
         this.kills++;
+        if (this.world.nightRaid && this.player.raidStats) this.player.raidStats.nightZombieKills = this.kills;
         if (robot.type === 'spitter') {
           const stats = this.player.raidStats;
           stats.extractedSpitterKills = (stats.extractedSpitterKills ?? 0) + 1;
@@ -2884,10 +2913,22 @@ class Game {
     this._emitCasings(1, cfg.casingColor || 'yellow');
   }
 
+  _addMuzzleFlash(actor, angle, time) {
+    this._muzzleFlashes.push({
+      originX: actor.x,
+      originZ: npcCollisionZ(actor),
+      x: actor.x + Math.sin(angle) * 2.5,
+      z: actor.z + Math.cos(angle) * 2.5,
+      angle,
+      until: time + 0.07,
+    });
+  }
+
   _fireGun(time) {
     const w = this.player.shoot(time);
     this._syncCamPixels();
-    for (const robot of this.robots) hearPlayerGunshot(robot, this.player);
+    this._addMuzzleFlash(this.player, this.player.angle, time);
+    for (const robot of this.robots) hearPlayerNoise(robot, this.player, 48, time);
     const shot = { ...w, damage: w.damage * this.player.getDamageMult(time) };
     const pellets = w.pellets || 1;
     for (let i = 0; i < pellets; i++) {
@@ -3011,7 +3052,7 @@ class Game {
           if (effect === 'pistol_hollowtip') robot.ammoSlowUntil = time + 2;
           if (effect === 'shotgun_dragonbreath') {
             const burn = robot.burn?.ticks ? robot.burn : { nextTick: time + 0.5, nextFlame: time };
-            robot.burn = { ...burn, ticks: 4, until: time + 2, x: fromX, z: fromZ };
+            robot.burn = { ...burn, ticks: 4, until: time + 2, x: fromX, z: fromZ, playerCredit: bullet.fromPlayer };
           }
           const multiplier = effect === 'pistol_hollowtip' || firstPierce ? 1.25 : 1;
           this._damageRobot(robot, bullet.damage * multiplier, fromX, fromZ, bullet, bullet.fromPlayer);
@@ -3337,7 +3378,7 @@ class Game {
     ctx.globalAlpha = 1;
   }
 
-  _drawContactShadows(ctx, shadows, camera, tilePx, gridOrigin) {
+  _drawContactShadows(ctx, shadows, camera, tilePx, gridOrigin, overlapBakedShadows) {
     const pixelScale = tilePx / 16;
     const layer = this._characterShadowLayer ??= document.createElement('canvas');
     const step = Math.max(1, tilePx >> 4);
@@ -3374,9 +3415,11 @@ class Game {
       minZ: (y - camera.y) / PPU,
       maxZ: (y + height / scale - camera.y) / PPU,
     };
-    this.world.eraseBakedShadowOverlap?.(mask, bounds, (wx, wz) => ({
-      x: camera.x + wx * PPU, y: camera.y + wz * PPU,
-    }), pixelScale);
+    if (overlapBakedShadows) {
+      this.world.eraseBakedShadowOverlap?.(mask, bounds, (wx, wz) => ({
+        x: camera.x + wx * PPU, y: camera.y + wz * PPU,
+      }), pixelScale);
+    }
     ctx.save();
     ctx.globalAlpha = 0.28;
     ctx.drawImage(layer, 0, 0, width, height, x, y, width / scale, height / scale);
@@ -3392,7 +3435,10 @@ class Game {
     }
 
     let ctx = this.ctx;
-    const drawShadows = (this._shadowSetting ??= document.getElementById('raid-shadows-enabled'))?.checked ?? true;
+    const nightFactor = this.dayNight.getNightFactor();
+    const night = nightFactor > 0.01;
+    const drawContactShadows = (this._shadowSetting ??= document.getElementById('raid-shadows-enabled'))?.checked ?? true;
+    const drawShadows = !night && drawContactShadows;
     const drawTime = now / 1000;
     this._syncCamPixels();
     ctx.resetTransform();
@@ -3400,7 +3446,7 @@ class Game {
     ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = '#2a3a32';
+    ctx.fillStyle = night ? '#000' : '#2a3a32';
     ctx.fillRect(0, 0, INTERNAL_W, INTERNAL_H);
 
     const cam = this._camera();
@@ -3419,16 +3465,17 @@ class Game {
     const visibleBuildings = this.buildings?.collectInView(viewMinX, viewMaxX, viewMinZ, viewMaxZ) ?? [];
     const worldToScreen = (wx, wz) => this._worldToScreen(wx, wz);
 
+    const point = night ? this._entityToScreen(this.player.x, this.player.z) : null;
+    const lamp = point && {
+      x: point.x,
+      y: point.y - 7,
+      haloY: point.y,
+      haloRadius: Math.ceil(CHAR_NATIVE_PX * SPRITE_PLAYER * 1.08),
+      angle: this.player.angle,
+      radius: Math.round(Math.min(INTERNAL_W, INTERNAL_H) * 0.58),
+    };
     this.world.drawGroundLayer(
-      ctx,
-      camT.x,
-      camT.y,
-      viewHalfW,
-      viewHalfH,
-      PPU,
-      this.sprites,
-      cam.x,
-      cam.z,
+      ctx, camT.x, camT.y, viewHalfW, viewHalfH, PPU, this.sprites, cam.x, cam.z, !drawShadows,
     );
 
     for (const building of visibleBuildings) {
@@ -3458,8 +3505,9 @@ class Game {
     const playerX = this.player.x;
     const playerZ = this.player.z;
     const floorPixel = TILE / BUILDING_ART_PX;
+    const dynamicShadows = DYNAMIC_SHADOWS && drawShadows;
     let lightView, lightKey, shadowMask, drawShadowMask;
-    if (DYNAMIC_SHADOWS && drawShadows) {
+    if (dynamicShadows) {
       lightView = {
         minX: Math.floor(viewMinX / TILE) * TILE,
         maxX: Math.ceil(viewMaxX / TILE) * TILE,
@@ -3469,13 +3517,13 @@ class Game {
       const map = this.world.raidMap ? this.world : null;
       const colliderZ = playerZ + this.player.getMoveCollider(PPU).zOff;
       // Authored casters only change when a door toggles. Reuse the exact inputs while idle.
-      const inputKey = map && DYNAMIC_SHADOWS
-        ? [map.mapLightRevision, playerX, colliderZ, lightView.minX, lightView.maxX, lightView.minZ, lightView.maxZ].join(',')
+      const inputKey = map
+        ? [map.mapLightRevision, dynamicShadows, playerX, colliderZ, lightView.minX, lightView.maxX, lightView.minZ, lightView.maxZ].join(',')
         : null;
       let lighting = this._authoredLighting;
       if (!inputKey || lighting?.world !== map || lighting.inputKey !== inputKey) {
         const occluders = [];
-        if (DYNAMIC_SHADOWS) {
+        {
           const walls = map ? [{ obstacles: map.mapWallObstacles,
             doorEdgeObstacles: map.mapDoors.filter((door) => door.collision && !door.doorOpen).map((door) => door.obstacle),
           }] : visibleBuildings;
@@ -3488,7 +3536,7 @@ class Game {
           Math.round(playerX / floorPixel) * floorPixel, Math.round(colliderZ / floorPixel) * floorPixel,
           playerX, colliderZ, occluders,
         ) : null;
-        const lightKey = lightOrigin ? JSON.stringify([lightOrigin, lightView, occluders]) : null;
+        const lightKey = lightOrigin ? JSON.stringify([lightOrigin, lightView, occluders, dynamicShadows]) : null;
         lighting = { world: map, inputKey, occluders, lightOrigin, lightKey };
         this._authoredLighting = inputKey ? lighting : null;
       }
@@ -3499,25 +3547,34 @@ class Game {
         this._wallLightKey = lightKey;
         this._shadowCasters = new Map(occluders.filter((box) => box.source).map((box) => [box.source, box]));
         this._wallLightWithoutCaster = new Map();
-        this._wallLight = lightOrigin ? computeWallVisibility(lightOrigin.x, lightOrigin.z, lightView, occluders, this._wallLightWithoutCaster) : null;
-        if (this._wallLight) {
-          this._wallShadowCanvas ??= document.createElement('canvas');
-          rasterizeWallShadow(this._wallShadowCanvas, this._wallLight, lightView, floorPixel);
-        }
+        this._visibilityPolygon = lightOrigin
+          ? computeWallVisibility(lightOrigin.x, lightOrigin.z, lightView, occluders, dynamicShadows ? this._wallLightWithoutCaster : null)
+          : null;
+        this._wallShadowKey = null;
+      }
+      this._wallLight = dynamicShadows ? this._visibilityPolygon : null;
+      if (this._wallLight && this._wallShadowKey !== lightKey) {
+        this._wallShadowCanvas ??= document.createElement('canvas');
+        rasterizeWallShadow(this._wallShadowCanvas, this._wallLight, lightView, floorPixel);
+        this._wallShadowKey = lightKey;
       }
       shadowMask = this._wallLight ? this._wallShadowCanvas : null;
       const shadowOrigin = worldToScreen(lightView.minX, lightView.minZ);
       drawShadowMask = (context, mask = shadowMask, lift = 0) => {
+        context.save();
         context.imageSmoothingEnabled = false;
         context.globalAlpha = 0.25;
         context.drawImage(mask, shadowOrigin.x, shadowOrigin.y - lift,
           mask.width * floorPixel * PPU, mask.height * floorPixel * PPU);
+        context.restore();
       };
       if (shadowMask) {
         ctx.save();
         drawShadowMask(ctx);
         ctx.restore();
       }
+    } else {
+      this._wallLight = null;
     }
     for (const item of this.thrownItems ?? []) {
       if ((item.key === 'molotov' && item.flight <= 0) || !pointInWallLight(this._wallLight, item.x, item.z)) continue;
@@ -3537,11 +3594,25 @@ class Game {
     const shadowGridOrigin = worldToScreen(0, 0);
     const characterShadows = [];
     const addCharacterShadow = (point, nativeSize, spriteScale, rx = CHARACTER_SHADOW_RX, ry = CHARACTER_SHADOW_RY) => {
-      if (!drawShadows) return;
+      if (!drawContactShadows) return;
       const feetY = point.y + spriteFeetOffset(nativeSize, spriteScale);
       characterShadows.push({ x: point.x, feetY, rx, ry });
     };
     const roofDraws = [];
+    const lightCover = [];
+    const fires = [];
+    if (lamp) {
+      for (const item of this.thrownItems ?? []) {
+        if (item.key === 'molotov' && item.flight <= 0 && !item.done && inView(item.x, item.z, TILE * 3)) {
+          fires.push({ x: item.x, z: item.z, radius: TILE * PPU * 2.4, strength: 0.84 });
+        }
+      }
+      for (const actor of [this.player, ...this.robots]) {
+        if (!actor.alive || !(actor.burn?.until > drawTime) || !inView(actor.x, actor.z, TILE * 2)) continue;
+        fires.push({ x: actor.x, z: npcCollisionZ(actor), radius: 34, strength: 0.72, lift: 8 });
+      }
+    }
+    const hasLocalLights = fires.length || this._muzzleFlashes.some(flash => flash.until > drawTime);
     const edgeGrassDraws = [];
 
     const roofTime = now;
@@ -3621,12 +3692,16 @@ class Game {
           const { x, y } = prop.roofCell;
           const a = gridPoint(x * TILE, y * TILE);
           const b = gridPoint((x + 1) * TILE, (y + 1) * TILE);
+          if (hasLocalLights) lightCover.push({ left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y });
           roofDraws.push(() => {
             ctx.globalAlpha = opacity;
             ctx.drawImage(prop.image, a.x, a.y, b.x - a.x, b.y - a.y);
           });
         }
         continue;
+      }
+      if (hasLocalLights && (prop.wall || (prop.doorOpen === false && prop.closedArt))) {
+        lightCover.push({ left, top, width, height });
       }
       if (isMapOverlay(prop.asset)) {
         const x = p.x - Math.ceil(prop.image.width / 2) * nativeScale;
@@ -3727,7 +3802,7 @@ class Game {
       // SpriteBank mirrors the rotation when flipX is set.
       const angle = -Math.PI / 4 * (1 - fall * fall);
       const s = this._corpseScreenPos(corpse);
-      characterShadows.push({ x: s.x, feetY: s.y + 3, rx: corpse.type === 'scout' ? 12 : CHARACTER_SHADOW_RX, ry: corpse.type === 'scout' ? 4 : CHARACTER_SHADOW_RY });
+      if (drawContactShadows) characterShadows.push({ x: s.x, feetY: s.y + 3, rx: corpse.type === 'scout' ? 12 : CHARACTER_SHADOW_RX, ry: corpse.type === 'scout' ? 4 : CHARACTER_SHADOW_RY });
       drawList.push({ z: -Infinity, sortBias: SORT_ENTITY, bakedShade: bakedShade(corpse.x, corpse.z), draw: () => {
         this.sprites.draw(
           ctx,
@@ -3809,8 +3884,8 @@ class Game {
       const point = worldToScreen(tool.x, tool.z);
       const wire = tool.key === 'barbed_wire';
       const gas = tool.key === 'gas_bottle';
-      if (drawShadows && (wire || gas)) {
-        characterShadows.push({ x: point.x, feetY: point.y - 2, rx: wire ? 13 : 7, ry: 3 });
+      if (drawContactShadows) {
+        characterShadows.push({ x: point.x, feetY: point.y - 2, rx: wire ? 13 : gas ? 7 : 6, ry: 3 });
       }
       drawList.push({z:tool.z,sortBias:SORT_ENTITY,bakedShade:bakedShade(tool.x,tool.z),draw:()=>{
         const sprite = wire ? 'placed_barbed_wire' : tool.key === 'gas_bottle' ? 'placed_gas_bottle' : tool.key;
@@ -3821,6 +3896,10 @@ class Game {
     for (const drop of this.groundDrops?.drops ?? []) {
       if (!inView(drop.x, drop.z, TILE * 2) || !lit(drop.x, drop.z)) continue;
       const bob = Math.sin(dropDrawTime * 2.4 + drop.bobPhase) * 1.1;
+      if (drawContactShadows) {
+        const point = worldToScreen(drop.x, drop.z);
+        characterShadows.push({ x: point.x, feetY: point.y + 2, rx: 5, ry: 2 });
+      }
       drawList.push({ z: drop.sortZ, sortBias: SORT_ENTITY, bakedShade: bakedShade(drop.x, drop.z), draw: () => {
         const s = this._worldToScreen(drop.x, drop.z);
         this.sprites.drawGroundItem(
@@ -3951,7 +4030,7 @@ class Game {
     const playerAnim = getPlayerAnim(this.player, drawTime);
     addCharacterShadow(this._entityToScreen(playerX, playerZ), CHAR_NATIVE_PX, SPRITE_PLAYER);
     if (characterShadows.length) {
-      this._drawContactShadows(ctx, characterShadows, camT, tilePx, shadowGridOrigin);
+      this._drawContactShadows(ctx, characterShadows, camT, tilePx, shadowGridOrigin, drawShadows && BAKED_SHADOWS);
     }
     const playerShade = bakedShade(playerX, playerZ + this.player.getMoveCollider(PPU).zOff);
     drawList.push({ z: playerSortZ, sortBias: SORT_ENTITY, bakedShade: playerShade, draw: () => {
@@ -4181,6 +4260,69 @@ class Game {
       ctx.fill(outside, 'evenodd');
       ctx.restore();
     }
+    const flashes = [];
+    this._muzzleFlashes = this._muzzleFlashes.filter(flash => flash.until > drawTime);
+    if (hasLocalLights) {
+      const walls = this.world.raidMap ? [{
+        obstacles: this.world.mapWallObstacles,
+        doorEdgeObstacles: this.world.mapDoors.filter(door => door.collision && !door.doorOpen).map(door => door.obstacle),
+      }] : visibleBuildings;
+      const makeLightClip = (originX, originZ, x, y, radius) => {
+        const range = radius / PPU + TILE;
+        const lightView = {
+          minX: originX - range, maxX: originX + range,
+          minZ: originZ - range, maxZ: originZ + range,
+        };
+        const blockers = collectWallOccluders(walls, lightView);
+        const visible = computeWallVisibility(originX, originZ, lightView, blockers);
+        const visibilityPath = visible && makeWallLightPath(visible, worldToScreen);
+        const covers = lightCover.filter(box => x + radius > box.left && x - radius < box.left + box.width
+          && y + radius > box.top && y - radius < box.top + box.height).map(box => {
+          const path = new Path2D();
+          path.rect(0, 0, INTERNAL_W, INTERNAL_H);
+          path.rect(box.left, box.top, box.width, box.height);
+          return path;
+        });
+        return target => {
+          if (visibilityPath) target.clip(visibilityPath);
+          for (const path of covers) target.clip(path, 'evenodd');
+        };
+      };
+      for (const flash of this._muzzleFlashes) {
+        const position = this._entityToScreen(flash.x, flash.z);
+        const x = Math.round(position.x), y = Math.round(position.y - 5);
+        const clip = makeLightClip(flash.originX, flash.originZ, x, y, 37);
+        flashes.push({ x, y, angle: flash.angle, strength: (flash.until - drawTime) / 0.07, clip });
+      }
+      for (const fire of fires) {
+        const position = worldToScreen(fire.x, fire.z);
+        const x = position.x, y = position.y - (fire.lift ?? 0);
+        fire.clip = makeLightClip(fire.x, fire.z, x, y, fire.radius);
+        const flicker = 0.92 + 0.05 * Math.sin(drawTime * 29 + fire.x) + 0.03 * Math.sin(drawTime * 48 + fire.z);
+        fire.strength *= flicker;
+        fire.x = x;
+        fire.y = y;
+      }
+    }
+    if (lamp) applyNightOverlay(ctx, INTERNAL_W, INTERNAL_H, nightFactor, lamp, flashes, fires);
+    if (flashes.length) {
+      ctx.save();
+      for (const flash of flashes) {
+        ctx.save();
+        flash.clip(ctx);
+        ctx.translate(flash.x, flash.y);
+        ctx.rotate(Math.PI / 2 - flash.angle);
+        ctx.globalAlpha = flash.strength;
+        ctx.fillStyle = '#ff9f3c';
+        ctx.fillRect(0, -2, 4, 5);
+        ctx.fillRect(4, -1, 5, 3);
+        ctx.fillRect(9, 0, 2, 1);
+        ctx.fillStyle = '#fff1be';
+        ctx.fillRect(0, -1, 6, 2);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
     this._drawPlayerCooldown(ctx, drawTime);
 
     if (this._interactHighlight && !this.paused && !this._panelOpen()) {
@@ -4208,8 +4350,8 @@ class Game {
       if (direction > 0 ? inner <= 0 : inner >= limit) continue;
       const gradient = horizontal ? ctx.createLinearGradient(edge, 0, inner, 0)
         : ctx.createLinearGradient(0, edge, 0, inner);
-      gradient.addColorStop(0, '#353d39');
-      gradient.addColorStop(1, 'rgba(53, 61, 57, 0)');
+      gradient.addColorStop(0, night ? '#000' : '#353d39');
+      gradient.addColorStop(1, night ? 'rgba(0, 0, 0, 0)' : 'rgba(53, 61, 57, 0)');
       ctx.fillStyle = gradient;
       const start = direction > 0 ? 0 : Math.max(0, inner);
       const size = direction > 0 ? Math.min(limit, inner) : limit - start;
@@ -4227,15 +4369,17 @@ class Game {
 
     const vignetteRadius = Math.hypot(this._visibleHalfWidth, this._visibleHalfHeight);
     if (vignetteRadius > 0) {
-      if (this._vignetteRadius !== vignetteRadius) {
+      if (this._vignetteRadius !== vignetteRadius || this._vignetteNight !== night) {
         const x = INTERNAL_W / 2;
         const y = INTERNAL_H / 2;
         const gradient = ctx.createRadialGradient(x, y, vignetteRadius * 0.42, x, y, vignetteRadius);
-        gradient.addColorStop(0, 'rgba(12, 16, 14, 0)');
-        gradient.addColorStop(0.65, 'rgba(12, 16, 14, 0.09)');
-        gradient.addColorStop(1, 'rgba(12, 16, 14, 0.28)');
+        const tint = night ? '0, 0, 0' : '12, 16, 14';
+        gradient.addColorStop(0, 'rgba(' + tint + ', 0)');
+        gradient.addColorStop(0.65, 'rgba(' + tint + ', ' + (night ? 0.23 : 0.09) + ')');
+        gradient.addColorStop(1, 'rgba(' + tint + ', ' + (night ? 0.72 : 0.28) + ')');
         this._vignette = gradient;
         this._vignetteRadius = vignetteRadius;
+        this._vignetteNight = night;
       }
       ctx.fillStyle = this._vignette;
       ctx.fillRect(0, 0, INTERNAL_W, INTERNAL_H);

@@ -6298,3 +6298,45 @@ body.game-active.mobile-ui #mobile-controls button.mb-hotbar.desktop-hotbar-icon
 
 .desktop-hotbar-icon { position: relative; }
 .desktop-hotbar-icon > .inv-stack-count { width: auto; height: auto; image-rendering: pixelated; }
+
+#raid-deploy-dialog .raid-deploy-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  min-width: 0;
+  gap: clamp(5px, 1.4vw, 14px);
+}
+.raid-time-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  color: #e4ce9b;
+}
+.raid-time-picker span { opacity: 0.6; }
+.raid-time-picker:has(input:not(:checked)) span:first-child,
+.raid-time-picker:has(input:checked) span:last-child { opacity: 1; }
+#raid-deploy-dialog #raid-night-toggle {
+  width: 80px;
+  height: 44px;
+  background-size: 100% auto;
+}
+#raid-deploy-dialog footer .raid-time-picker .inv-pixel-text-img {
+  display: block;
+  width: auto;
+  height: 31px;
+  zoom: 1;
+}
+body.mobile-ui #overlay #raid-deploy-dialog footer { flex-wrap: nowrap; }
+body.mobile-ui #raid-deploy-dialog .raid-time-picker { gap: clamp(3px, 1vw, 7px); }
+body.mobile-ui #raid-deploy-dialog #raid-night-toggle {
+  width: clamp(50px, 10vw, 59px);
+  height: clamp(27px, 5.5vw, 33px);
+}
+body.mobile-ui #raid-deploy-dialog footer .raid-time-picker .inv-pixel-text-img {
+  height: clamp(16px, 3.8vw, 22px);
+}
+body.mobile-ui #raid-deploy-dialog #raid-deploy-confirm { flex: 0 0 auto; }

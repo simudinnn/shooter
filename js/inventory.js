@@ -15,6 +15,7 @@ import {
   AMMO_STACK_MAX,
   ammoSpritePath,
   ammoFamily,
+  AMMO_TYPES,
   getWeaponAmmoType,
   BANDAGE_STACK_MAX,
   ammoItemsMatch,
@@ -914,17 +915,27 @@ export class InventoryUI {
     setElementWrappedPixelText(title, getItemDisplayName(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE : PIXEL_TEXT_SCALE + 1, { fillColor: ITEM_TEXT_COLORS[title.dataset.rarity] });
     setElementWrappedPixelText(desc, this._contextDetailText(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
     if (item.kind === 'weapon' && WEAPONS[item.key]) {
-      const ammoType = getWeaponAmmoType(item.key);
-      const icon = document.createElement('img');
-      icon.className = 'weapon-tooltip-ammo';
-      icon.src = ammoSpritePath(ammoType);
-      icon.alt = ammoType + ' ammo';
-      const requirement = document.createElement('span');
-      requirement.className = 'weapon-tooltip-ammo-row';
-      const label = createPixelTextImg('Required ammo:', this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
-      label.alt = 'Required ammo:';
-      requirement.append(label, icon);
-      desc.append(requirement);
+      const required = getWeaponAmmoType(item.key);
+      const loaded = ammoFamily(item.loadedAmmoType) === required ? item.loadedAmmoType : required;
+      const rows = [
+        ['Required ammo:', required],
+        [item.ammo > 0 ? 'Loaded ammo:' : 'Loaded ammo: Empty', item.ammo > 0 ? loaded : null],
+      ];
+      for (const [text, ammoType] of rows) {
+        const row = document.createElement('span');
+        row.className = 'weapon-tooltip-ammo-row';
+        const label = createPixelTextImg(text, PIXEL_TEXT_SCALE_SM);
+        label.alt = text;
+        row.append(label);
+        if (ammoType) {
+          const icon = document.createElement('img');
+          icon.className = 'weapon-tooltip-ammo';
+          icon.src = ammoSpritePath(ammoType);
+          icon.alt = AMMO_TYPES[ammoType]?.name ?? 'Ammo';
+          row.append(icon);
+        }
+        desc.append(row);
+      }
     }
     actions.innerHTML = '';
     if((container==='item'||container==='chest')&&isContainer(item)){

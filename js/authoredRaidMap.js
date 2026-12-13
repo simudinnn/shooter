@@ -372,10 +372,6 @@ export class AuthoredRaidWorld extends World {
           const chunk = this.mapGround.get(key);
           if (!chunk.shadowDoors) {
             chunk.shadowDoors = [];
-            chunk.cleanGround = document.createElement('canvas');
-            chunk.cleanGround.width = chunk.canvas.width;
-            chunk.cleanGround.height = chunk.canvas.height;
-            chunk.cleanGround.getContext('2d').drawImage(chunk.canvas, 0, 0);
           }
           chunk.shadowDoors.push(prop);
         }
@@ -393,7 +389,12 @@ export class AuthoredRaidWorld extends World {
     }
     for (const [key, chunk] of this.mapGround) {
       chunk.staticShadow = staticMasks.get(key);
-      if (chunk.staticShadow || chunk.shadowDoors) this._composeShadowChunk(key, chunk);
+      if (!chunk.staticShadow && !chunk.shadowDoors) continue;
+      chunk.cleanGround = document.createElement('canvas');
+      chunk.cleanGround.width = chunk.canvas.width;
+      chunk.cleanGround.height = chunk.canvas.height;
+      chunk.cleanGround.getContext('2d').drawImage(chunk.canvas, 0, 0);
+      this._composeShadowChunk(key, chunk);
     }
   }
 
@@ -692,7 +693,7 @@ export class AuthoredRaidWorld extends World {
     }
   }
 
-  drawGroundLayer(ctx, camTx, camTy, halfW, halfH, ppu, sprites, camX, camZ) {
+  drawGroundLayer(ctx, camTx, camTy, halfW, halfH, ppu, sprites, camX, camZ, clean = false) {
     const span = CHUNK_TILES * TILE;
     const scale = TILE * ppu / 16;
     const pad = this.floorOverlapPixels * TILE / 16;
@@ -700,10 +701,11 @@ export class AuthoredRaidWorld extends World {
     const minZ = Math.max(0, Math.floor((camZ - halfH - pad) / span));
     const maxX = Math.min(Math.ceil(this.raidMap.width / CHUNK_TILES) - 1, Math.floor((camX + halfW + pad) / span));
     const maxZ = Math.min(Math.ceil(this.raidMap.height / CHUNK_TILES) - 1, Math.floor((camZ + halfH + pad) / span));
-    const showShadows = localStorage.getItem('raid-shadows') !== 'off';
-    const key = [minX, minZ, maxX, maxZ, this.mapLightRevision, showShadows].join(',');
-    if (this._terrainView?.key !== key) {
-      const canvas = this._terrainView?.canvas ?? document.createElement('canvas');
+    const showShadows = !clean && localStorage.getItem('raid-shadows') !== 'off';
+    const viewField = clean ? '_cleanTerrainView' : '_terrainView';
+    const key = [minX, minZ, maxX, maxZ, showShadows ? this.mapLightRevision : 0, showShadows].join(',');
+    if (this[viewField]?.key !== key) {
+      const canvas = this[viewField]?.canvas ?? document.createElement('canvas');
       const chunkPx = CHUNK_TILES * 16;
       canvas.width = Math.max(1, (maxX - minX + 1) * chunkPx);
       canvas.height = Math.max(1, (maxZ - minZ + 1) * chunkPx);
@@ -714,10 +716,11 @@ export class AuthoredRaidWorld extends World {
           if (chunk) g.drawImage(!showShadows && chunk.cleanGround ? chunk.cleanGround : chunk.canvas, (x - minX) * chunkPx, (z - minZ) * chunkPx);
         }
       }
-      this._terrainView = { key, canvas };
+      this[viewField] = { key, canvas };
     }
-    ctx.drawImage(this._terrainView.canvas, camTx + minX * span * ppu,
-      camTy + minZ * span * ppu, this._terrainView.canvas.width * scale, this._terrainView.canvas.height * scale);
+    const canvas = this[viewField].canvas;
+    ctx.drawImage(canvas, camTx + minX * span * ppu,
+      camTy + minZ * span * ppu, canvas.width * scale, canvas.height * scale);
   }
 
   _reachableCells(start) {
