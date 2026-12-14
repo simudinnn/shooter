@@ -916,26 +916,19 @@ export class InventoryUI {
     setElementWrappedPixelText(desc, this._contextDetailText(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
     if (item.kind === 'weapon' && WEAPONS[item.key]) {
       const required = getWeaponAmmoType(item.key);
-      const loaded = ammoFamily(item.loadedAmmoType) === required ? item.loadedAmmoType : required;
-      const rows = [
-        ['Required ammo:', required],
-        [item.ammo > 0 ? 'Loaded ammo:' : 'Loaded ammo: Empty', item.ammo > 0 ? loaded : null],
-      ];
-      for (const [text, ammoType] of rows) {
-        const row = document.createElement('span');
-        row.className = 'weapon-tooltip-ammo-row';
-        const label = createPixelTextImg(text, PIXEL_TEXT_SCALE_SM);
-        label.alt = text;
-        row.append(label);
-        if (ammoType) {
-          const icon = document.createElement('img');
-          icon.className = 'weapon-tooltip-ammo';
-          icon.src = ammoSpritePath(ammoType);
-          icon.alt = AMMO_TYPES[ammoType]?.name ?? 'Ammo';
-          row.append(icon);
-        }
-        desc.append(row);
-      }
+      const ammo = item.ammo ?? WEAPONS[item.key].magSize;
+      const ammoType = ammo > 0 && ammoFamily(item.loadedAmmoType) === required ? item.loadedAmmoType : required;
+      const text = ammo + '/' + WEAPONS[item.key].magSize;
+      const row = document.createElement('span');
+      row.className = 'weapon-tooltip-ammo-row';
+      const label = createPixelTextImg(text, PIXEL_TEXT_SCALE_SM);
+      label.alt = text;
+      const icon = document.createElement('img');
+      icon.className = 'weapon-tooltip-ammo';
+      icon.src = ammoSpritePath(ammoType);
+      icon.alt = AMMO_TYPES[ammoType]?.name ?? 'Ammo';
+      row.append(label, icon);
+      desc.append(row);
     }
     actions.innerHTML = '';
     if((container==='item'||container==='chest')&&isContainer(item)){

@@ -22,7 +22,7 @@ import {
 import { SoundManager } from './audio.js';
 import { ItemManager } from './items.js';
 import { GroundDropManager, GROUND_DROP_DISPLAY_PX, GROUND_DROP_RES_PX } from './groundDrops.js';
-import { hearPlayerNoise, hasCombatSight } from './enemyNav.js';
+import { hearPlayerNoise, hasCombatSight, playerFootstepRadius } from './enemyNav.js';
 import { ChestManager, CHEST_DRAW_SCALE, CHEST_OPAQUE_HALF_W, CHEST_OPAQUE_HALF_H, CHEST_DRAW_PIVOT } from './chests.js';
 import {
   BuildingManager,
@@ -743,17 +743,13 @@ class Game {
     }
     this.nearestHatch = nearest;
     const nearby = distance <= EXTRACT_RADIUS;
-    const status = document.getElementById('raid-hatch-status');
-    let message = nearby && nearest.state === 'calling' ? 'Opening / ' + Math.ceil(nearest.remaining) + 's' : '';
     if (nearby && nearest.state === 'open') {
       this._extractElapsed += dt;
-      message = 'Extracting / ' + Math.max(1, Math.ceil(EXTRACT_SECONDS - this._extractElapsed)) + 's';
       if (this._extractElapsed >= EXTRACT_SECONDS) {
         this._finishRaid(true);
         return;
       }
     } else this._extractElapsed = 0;
-    if (status.textContent !== message) status.textContent = message;
   }
 
   _finishRaid(extracted, abandoned = false) {
@@ -1523,6 +1519,10 @@ class Game {
     this._muzzleFlashes = [];
     if (raidKit) this.dayNight.startRaid(mode);
     this._interactHighlight = null;
+    this._stealthArcs = new Map();
+    this._stealthArcId = 0;
+    this._stealthSegments = new Map();
+    this._stealthFadingSegments = [];
 
     if (raidMap) {
       for (const chest of this.world.mapChests) {
@@ -1571,7 +1571,6 @@ class Game {
     this.nextRaidCheckpointAt = this.raidStartedAt + 3000;
     this.raidStartingKit = capturePlayerState(this.player);
     this._extractElapsed = 0;
-    document.getElementById('raid-hatch-status').textContent = '';
 
     this._disableMenuCursor();
     this._hideGameCursor();
@@ -1812,7 +1811,7 @@ class Game {
           for (let s = Math.max(this._lastWalkStep + 1, 1); s <= walkStep; s++) {
             if (s % 2 === 0) {
               this.audio.footstep(this.player.isSprinting);
-              const radius = this.player.isSprinting ? 13 : 3.5;
+              const radius = playerFootstepRadius(this.player.isSprinting);
               for (const enemy of this.robots) hearPlayerNoise(enemy, this.player, radius, time);
             }
           }
@@ -1949,7 +1948,8 @@ class Game {
       robot.update(dt, target, this.world, this.robots, (r) => {
         if (this.world.segmentBlocked(r.x, entityFeetZ(r), target.x, entityFeetZ(target), 0.16, false)) return;
         if (target !== this.player) {
-          return this._damageRobot(target, r.meleeDamage, r.x, r.z, null, false);
+          const damage = isZombieType(r.type) ? r.meleeDamage * 0.8 : r.meleeDamage;
+          return this._damageRobot(target, damage, r.x, r.z, null, false);
         }
         if (this.player.takeDamage(r.meleeDamage, time)) {
           if (r.type === 'spitter' && this.player.infectionRemaining <= 0 && Math.random() < 0.35) {
@@ -2356,7 +2356,7 @@ class Game {
     if (melee) {
       if (this.world.segmentBlocked(raider.x, entityFeetZ(raider), target.x, entityFeetZ(target), 0.16, false)) return 0.25;
       raider.swingStartedAt = time;
-      const damage = Math.round(melee.damage * 0.55);
+      const damage = Math.round(melee.damage * (isZombieType(target.type) ? 0.75 : 0.55));
       this.audio.melee(this._soundOffset(raider));
       if (target !== this.player) this._damageRobot(target, damage, raider.x, raider.z, null, false);
       else if (target.takeDamage(damage, time)) {
@@ -2379,7 +2379,7 @@ class Game {
     const bloom = Math.min(0.24, (raider.shotBloom ?? 0) + (weapon.automatic ? 0.045 : 0.08));
     raider.shotBloom = bloom;
     const zombieTarget = isZombieType(target?.type);
-    const spread = zombieTarget ? Math.max(0.09, weapon.spread) + bloom * 0.35 : Math.max(0.26, weapon.spread) + bloom;
+    const spread = zombieTarget ? Math.max(0.07, weapon.spread) + bloom * 0.25 : Math.max(0.26, weapon.spread) + bloom;
     const shot = { ...weapon, damage: weapon.damage * (weapon.automatic ? 0.38 : 0.55), spread };
     for (let i = 0; i < weapon.pellets; i++) {
       const bullet = this.bullets.spawn(raider.x, raider.z, angle, shot, false, this.world);
@@ -3055,7 +3055,9 @@ class Game {
             robot.burn = { ...burn, ticks: 4, until: time + 2, x: fromX, z: fromZ, playerCredit: bullet.fromPlayer };
           }
           const multiplier = effect === 'pistol_hollowtip' || firstPierce ? 1.25 : 1;
-          this._damageRobot(robot, bullet.damage * multiplier, fromX, fromZ, bullet, bullet.fromPlayer);
+          const raiderVsZombie = bullet.enemyOwner?.type === 'raider' && isZombieType(robot.type);
+          const damage = bullet.damage * multiplier * (raiderVsZombie ? 1.35 : 1);
+          this._damageRobot(robot, damage, fromX, fromZ, bullet, bullet.fromPlayer);
           if (firstPierce) {
             bullet.pierced = robot;
             bullet.active = true;
@@ -3487,18 +3489,6 @@ class Game {
       const point = worldToScreen(hatch.x, hatch.z);
       this.sprites.drawPropSprite(ctx, hatch.state === 'open' ? 'hatch_open' : 'hatch_closed',
         point.x, point.y, 2 * tilePx, { anchor: 'center' });
-      const extracting = hatch === this.nearestHatch && this._extractElapsed > 0;
-      if (hatch.state === 'calling' || extracting) {
-        const seconds = extracting ? EXTRACT_SECONDS - this._extractElapsed : hatch.remaining;
-        drawPixelText(ctx, `${Math.max(1, Math.ceil(seconds))}s`, point.x, point.y - tilePx - 20, 2, 'center', {outlineColor:[0,0,0]});
-      }
-      if (extracting) {
-        ctx.beginPath();
-        ctx.arc(point.x, point.y, 20, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * this._extractElapsed / EXTRACT_SECONDS);
-        ctx.strokeStyle = '#85d79c';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
     }
 
     const playerSortZ = this._playerSortZ();
@@ -4323,21 +4313,6 @@ class Game {
       }
       ctx.restore();
     }
-    this._drawPlayerCooldown(ctx, drawTime);
-
-    if (this._interactHighlight && !this.paused && !this._panelOpen()) {
-      const { x, z, halfW, halfH, offsetX = 0, offsetY = 0 } = this._interactHighlight;
-      const point = this._worldToScreen(x, z);
-      const left = Math.round(point.x + offsetX - halfW);
-      const top = Math.round(point.y + offsetY - halfH);
-      const right = left + halfW * 2;
-      const bottom = top + halfH * 2;
-      ctx.fillStyle = '#e5c779';
-      for (const [cx, cy, dx, dy] of [[left, top, 1, 1], [right, top, -1, 1], [left, bottom, 1, -1], [right, bottom, -1, -1]]) {
-        ctx.fillRect(cx, cy, dx * 6, dy * 2);
-        ctx.fillRect(cx, cy, dx * 2, dy * 6);
-      }
-    }
     const bounds = this.world.bounds ?? getWorldBoundsWorld();
     const near = worldToScreen(bounds.minX, bounds.minZ);
     const far = worldToScreen(bounds.maxX, bounds.maxZ);
@@ -4385,6 +4360,33 @@ class Game {
       ctx.fillRect(0, 0, INTERNAL_W, INTERNAL_H);
     }
 
+    for (const hatch of this.hatches ?? []) {
+      const extracting = hatch === this.nearestHatch && this._extractElapsed > 0;
+      if ((!extracting && hatch.state !== 'calling') || !inView(hatch.x, hatch.z, EXTRACT_RADIUS)) continue;
+      const point = worldToScreen(hatch.x, hatch.z);
+      const seconds = extracting ? EXTRACT_SECONDS - this._extractElapsed : hatch.remaining;
+      const barY = point.y - tilePx - 6;
+      drawPixelText(ctx, `${Math.max(1, Math.ceil(seconds))}s`, point.x, barY - 20, 2, 'center', { outlineColor: [0, 0, 0] });
+      if (extracting) this._drawProgressBar(ctx, point.x, barY, this._extractElapsed / EXTRACT_SECONDS, '#85d79c', 34, 3);
+    }
+
+    this._drawStealthIndicator(ctx, drawTime);
+    this._drawPlayerCooldown(ctx, drawTime);
+
+    if (this._interactHighlight && !this.paused && !this._panelOpen()) {
+      const { x, z, halfW, halfH, offsetX = 0, offsetY = 0, drop } = this._interactHighlight;
+      const bob = drop ? Math.sin(dropDrawTime * 2.4 + drop.bobPhase) * 1.1 : 0;
+      const point = this._worldToScreen(x, z);
+      const left = Math.round(point.x + offsetX - halfW);
+      const top = Math.round(point.y + offsetY + bob - halfH);
+      const right = left + halfW * 2;
+      const bottom = top + halfH * 2;
+      ctx.fillStyle = '#e5c779';
+      for (const [cx, cy, dx, dy] of [[left, top, 1, 1], [right, top, -1, 1], [left, bottom, 1, -1], [right, bottom, -1, -1]]) {
+        ctx.fillRect(cx, cy, dx * 6, dy * 2);
+        ctx.fillRect(cx, cy, dx * 2, dy * 6);
+      }
+    }
     if (this.debugCollision) {
       drawCollisionDebug(
         ctx,
@@ -4401,39 +4403,126 @@ class Game {
     this._syncGameCursor();
   }
 
+  _drawStealthIndicator(ctx, time) {
+    if (!this.player.alive || this.paused || this._panelOpen() || this._isSpawnRevealActive()) return;
+    const player = this.player;
+    const arcs = this._stealthArcs;
+    const nearbyRadius = playerFootstepRadius(true) * 1.8;
+    const footstepRadius = player.isMoving ? playerFootstepRadius(player.isSprinting) : 0;
+    const warningRadius = Math.min(nearbyRadius, footstepRadius * 2);
+    const candidates = [];
+    const nearby = new Set();
+    for (const enemy of this.robots) {
+      if (!enemy.alive || enemy.emerging || enemy.passive) continue;
+      const distance = Math.hypot(enemy.x - player.x, enemy.z - player.z);
+      if (distance >= nearbyRadius) continue;
+      nearby.add(enemy);
+      const trackingPlayer = enemy.combatTarget === player;
+      const aggro = trackingPlayer && enemy.chasing && (enemy.type === 'raider' || enemy.searchPhase === 'chase');
+      let arc = arcs.get(enemy);
+      if (!arc) {
+        arc = { id: ++this._stealthArcId, time, direction: Math.atan2(enemy.z - player.z, enemy.x - player.x),
+          extent: 0.18, opacity: 0, alertAt: null, aggroAt: null };
+        arcs.set(enemy, arc);
+      }
+      const sightRisk = trackingPlayer && enemy.reactionDelay > 0
+        ? Math.min(1, (enemy.spotTimer ?? 0) / enemy.reactionDelay) : 0;
+      const heard = enemy.heardNoise || time - (enemy.lastHeardPlayerTime ?? -Infinity) < 2.4;
+      if (heard || sightRisk > 0 || aggro) arc.alertAt ??= time;
+      else arc.alertAt = null;
+      if (!aggro) arc.aggroAt = null;
+      else if (time - arc.alertAt >= 0.18) arc.aggroAt ??= time;
+      if (arc.aggroAt !== null && time - arc.aggroAt >= 0.52) continue;
+
+      const noiseRisk = footstepRadius > 0
+        ? Math.max(0, Math.min(1, (warningRadius - distance) / (warningRadius - footstepRadius)))
+        : 0;
+      const risk = heard || aggro ? 1 : Math.max(noiseRisk, sightRisk);
+      const ease = 1 - Math.exp(-14 * Math.max(0, Math.min(0.1, time - arc.time)));
+      arc.time = time;
+      const direction = Math.atan2(enemy.z - player.z, enemy.x - player.x);
+      const delta = direction - arc.direction;
+      arc.direction += Math.atan2(Math.sin(delta), Math.cos(delta)) * ease;
+      arc.extent += (0.18 + risk * 0.48 - arc.extent) * ease;
+      arc.opacity += (1 - arc.opacity) * ease;
+      candidates.push({ arc, distance });
+    }
+    for (const enemy of arcs.keys()) if (!nearby.has(enemy)) arcs.delete(enemy);
+    candidates.sort((a, b) => a.distance - b.distance);
+    const point = this._worldToScreen(player.x, player.z);
+    const x = Math.round(point.x);
+    const y = Math.round(point.y - 5);
+    ctx.save();
+    ctx.lineCap = 'butt';
+    const turn = 2 * Math.PI;
+    const intervals = candidates.slice(0, 3).map(({ arc }) => {
+      const start = ((arc.direction - arc.extent) % turn + turn) % turn;
+      const priority = arc.aggroAt !== null ? 2 : Number(arc.alertAt !== null);
+      return { ids: [arc.id], start, end: start + 2 * arc.extent, priority, aggroAt: arc.aggroAt, opacity: arc.opacity };
+    }).sort((a, b) => a.start - b.start);
+    const merge = (a, b, offset = 0) => {
+      a.end = Math.max(a.end, b.end + offset);
+      a.opacity = Math.max(a.opacity, b.opacity);
+      a.ids.push(...b.ids);
+      if (b.priority > a.priority || (b.priority === 2 && b.aggroAt > a.aggroAt)) {
+        a.priority = b.priority;
+        a.aggroAt = b.aggroAt;
+      }
+    };
+    const merged = [];
+    for (const interval of intervals) {
+      const previous = merged.at(-1);
+      if (previous && interval.start <= previous.end) merge(previous, interval);
+      else merged.push(interval);
+    }
+    const last = merged.at(-1);
+    while (merged.length > 1 && merged[0].start + turn <= last.end) {
+      merge(last, merged.shift(), turn);
+    }
+
+    const transitionSeconds = 0.16;
+    const fade = started => {
+      const t = Math.max(0, Math.min(1, (time - started) / transitionSeconds));
+      return t * t * (3 - 2 * t);
+    };
+    const previousSegments = this._stealthSegments;
+    const currentSegments = new Map();
+    for (const segment of merged) {
+      const key = segment.ids.sort((a, b) => a - b).join(',') + ':' + segment.priority;
+      segment.entered = previousSegments.get(key)?.entered ?? time;
+      currentSegments.set(key, segment);
+    }
+    const fading = this._stealthFadingSegments.filter(segment => fade(segment.exited) < 1);
+    for (const [key, segment] of previousSegments) {
+      if (!currentSegments.has(key)) {
+        fading.push({ ...segment, exited: time, strength: fade(segment.entered) });
+      }
+    }
+    this._stealthSegments = currentSegments;
+    this._stealthFadingSegments = fading;
+
+    const drawSegment = ({ start, end, priority, aggroAt, opacity }, strength) => {
+      const aggro = priority === 2;
+      const pulse = aggro ? Math.min(1, (time - aggroAt) / 0.52) : 0;
+      ctx.globalAlpha = 0.65 * strength * opacity * (aggro ? 1 - pulse : 0.94);
+      ctx.beginPath();
+      ctx.arc(x, y, 22, start, end);
+      ctx.lineWidth = aggro ? 1.5 + 0.75 * Math.sin(pulse * Math.PI) : 1.5;
+      ctx.strokeStyle = aggro ? '#e74a3b' : priority === 1 ? '#ffb10b' : '#e5e7db';
+      ctx.stroke();
+    };
+    for (const segment of fading) drawSegment(segment, segment.strength * (1 - fade(segment.exited)));
+    for (const segment of currentSegments.values()) drawSegment(segment, fade(segment.entered));
+    ctx.restore();
+  }
+
   _drawPlayerCooldown(ctx, time) {
     const healing = this.inventoryUI.pendingHeal;
     const opening = this.inventoryUI.pendingChest;
     const action = this._pendingVault ?? (healing?.player === this.player ? healing : opening?.player === this.player ? opening : null);
     if (action) {
-      const source = this.sprites.images.filling_circle;
-      if (!source) return;
-      if (!this._goldActionCircle) {
-        const canvas = document.createElement('canvas');
-        canvas.width = source.width;
-        canvas.height = source.height;
-        const tint = canvas.getContext('2d');
-        tint.drawImage(source, 0, 0);
-        const pixels = tint.getImageData(0, 0, canvas.width, canvas.height);
-        for (let i = 0; i < pixels.data.length; i += 4) {
-          const shade = pixels.data[i] / 255;
-          pixels.data[i] = 237 * shade;
-          pixels.data[i + 1] = 189 * shade;
-          pixels.data[i + 2] = 91 * shade;
-        }
-        tint.putImageData(pixels, 0, 0);
-        this._goldActionCircle = canvas;
-      }
-      const sprite = this._goldActionCircle;
       const point = this._worldToScreen(this.player.x, this.player.z);
-      const frameSize = sprite.width;
-      const frames = Math.floor(sprite.height / frameSize);
-      const progress = Math.max(0, Math.min(1, 1 - action.remaining / action.duration));
-      const frame = Math.min(frames - 1, Math.floor(progress * frames));
-      const size = frameSize * 3;
-      const feet = spriteFeetOffset(CHAR_NATIVE_PX, SPRITE_PLAYER);
-      ctx.drawImage(sprite, 0, frame * frameSize, frameSize, frameSize,
-        Math.round(point.x - size / 2), Math.round(point.y + feet + 6), size, size);
+      this._drawProgressBar(ctx, point.x, point.y + 11, 1 - action.remaining / action.duration, '#c88828');
       return;
     }
     if (!this.player || this.player.isMeleeActive() || this.player.isUnarmed()) return;
@@ -4446,20 +4535,19 @@ class Game {
     const showReload = reloading;
     if (!showFire && !showReload) return;
 
-    const s = this._worldToScreen(this.player.x, this.player.z);
-    const barW = 14;
-    const barH = 2;
-    const bx = Math.round(s.x - barW / 2);
-    const by = Math.round(s.y + 11);
-    const progress = showReload ? reloadP : fireT;
+    const point = this._worldToScreen(this.player.x, this.player.z);
+    this._drawProgressBar(ctx, point.x, point.y + 11, showReload ? reloadP : fireT, showReload ? '#b83828' : '#c88828');
+  }
 
-    ctx.imageSmoothingEnabled = false;
+  _drawProgressBar(ctx, x, y, progress, color, width = 14, height = 2) {
+    const left = Math.round(x - width / 2);
+    const top = Math.round(y);
     ctx.fillStyle = '#2a2820';
-    ctx.fillRect(bx, by, barW, barH);
+    ctx.fillRect(left, top, width, height);
 
-    const fillW = Math.max(0, Math.round(barW * progress));
-    ctx.fillStyle = showReload ? '#b83828' : '#c88828';
-    if (fillW > 0) ctx.fillRect(bx, by, fillW, barH);
+    const fillWidth = Math.round(width * Math.max(0, Math.min(1, progress)));
+    ctx.fillStyle = color;
+    if (fillWidth > 0) ctx.fillRect(left, top, fillWidth, height);
   }
 
   _setQuickSlotIcon(id, item, fallbackLabel, showAmount = false) {
@@ -4691,7 +4779,7 @@ class Game {
       : canToggleDoor && !lockedLabel ? ['open_door', interactDoor.doorOpen ? 'Close door' : 'Open door']
       : canOpenChestMobile || canOpenCorpseMobile || canPickupDropMobile ? ['pick_up', 'Loot'] : null;
     const highlight = this.paused || this._panelOpen() || this._isSpawnRevealActive() ? null
-      : canCallHatch && this.mobile ? this.nearestHatch
+      : canCallHatch ? this.nearestHatch
       : window || (canToggleDoor && !lockedLabel ? interactDoor : null)
         || (canOpenChest ? hoveredChest ?? nearbyChest : null)
         || (canOpenCorpse ? hoveredCorpse ?? nearbyCorpse : null) || pickupDrop;
@@ -4701,7 +4789,11 @@ class Game {
     const chestBounds = canOpenChest && highlight === (hoveredChest ?? nearbyChest)
       ? this._chestHighlightBounds(highlight) : null;
     this._interactHighlight = prop
-      ? { x: prop.x, z: prop.z, halfW: 18, halfH: 16, ...chestBounds } : null;
+      ? { x: prop.x, z: prop.z, halfW: 18, halfH: 16, ...chestBounds,
+        ...(highlight === pickupDrop ? {
+          drop: pickupDrop, halfW: GROUND_DROP_DISPLAY_PX / 2 + 2,
+          halfH: GROUND_DROP_DISPLAY_PX / 2 + 2, offsetY: -GROUND_DROP_DISPLAY_PX / 2,
+        } : {}) } : null;
     if (this.mobile) {
       mbInteract.hidden = !mobileAction || this._isSpawnRevealActive();
       mbInteract.classList.toggle('mb-nearby', !!mobileAction);
@@ -4735,7 +4827,7 @@ class Game {
         prompt.setAttribute('aria-label', (action === 'e' ? 'E ' : action === 'space' ? 'Space ' : action ? 'Right click ' : '') + text);
       }
       prompt.style.left = this.mouse.clientX + 'px';
-      prompt.style.top = (this.mouse.clientY - 28) + 'px';
+      prompt.style.top = (this.mouse.clientY - 72) + 'px';
       prompt.style.bottom = 'auto';
       prompt.style.transform = 'translate(-50%, -100%)';
     } else {

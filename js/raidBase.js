@@ -65,7 +65,7 @@ export function getSellPrice(item) {
   const price = economy.sellPrices[item.kind]?.[item.kind==='ammo'?item.ammoType:item.kind==='bandage'?'bandage':item.key]
     ?? (item.kind === 'weapon' && DISPLAY_ONLY_GUNS[item.key] ? DISPLAY_ONLY_GUNS[item.key].price * 0.35 : undefined);
   if (item.key === 'cash' && item.kind === 'material') return 1;
-  if (item.kind === 'material') return roundSellPrice(0.6 * (price ?? economy.economy.materialSellCash) * (isPack(item) ? [0, 0.6, 1.5, 2.5][packTier(item)] : isTieredItem(item) ? [0, 0.6, 1, 1.7][packTier(item)] : 1));
+  if (item.kind === 'material') return roundSellPrice(0.6 * (price ?? economy.economy.materialSellCash) * (isPack(item) ? [0, 1.2, 1.9, 3.2][packTier(item)] : isTieredItem(item) ? [0, 0.6, 1, 1.7][packTier(item)] : 1));
   return price ? roundSellPrice(0.6 * price * itemDurability(item) / MAX_DURABILITY) : 0;
 }
 const XP_PER_LEVEL = 300;
@@ -993,7 +993,18 @@ export class RaidBase {
       if(challenge.cash){const cash=document.createElement('img');cash.src='assets/items/misc/cash.png';cash.alt='Cash';const amount=document.createElement('span');this.pixelLabel(amount,String(challenge.cash));rewards.append(amount,cash);}
       card.append(title, objective, progressRow, rewards);
       if (progress.value >= progress.max) {
-        card.append(this.button('Claim reward', () => this.transact((next) => claimChallenge(next, challenge.id))));
+        const claim = this.button('Claim reward', () => {
+          if (!this.transact(next => claimChallenge(next, challenge.id))) return;
+          const received = ['+' + challenge.xp.toLocaleString() + ' XP'];
+          if (challenge.item) {
+            const name = getItemDisplayName({ ...challenge.item, amount: 1 });
+            received.push('+' + (challenge.item.amount ?? 1) + ' ' + name);
+          }
+          if (challenge.cash) received.push('+' + challenge.cash.toLocaleString() + ' Cash');
+          this.setStatus(received.join('  /  '), true);
+        });
+        claim.classList.add('ui-action-red');
+        card.append(claim);
       }
       grid.appendChild(card);
     }
@@ -1518,25 +1529,17 @@ export class RaidBase {
       ? { sewing_kit: 1 }
       : { repair_kit: 1 };
     actions.push(['Repair', () => {
-      const anchor = this.selectionAnchor;
-      const position = this.slotPositions.get(anchor);
-      this._keepSelection = true;
-      let repairedSuccessfully;
-      try { repairedSuccessfully = this.transact((next, player) => {
-      const current = getItem(next, player);
-      if (!current || itemDurability(current) >= repairLimit) return 'Item does not need repair.';
-      const inventory = stashInventory(next, player);
-      if (!inventory.consumeMaterials(costs)) return 'Missing repair materials in stash.';
-      next.stash = inventory.itemSlots;
-      const repaired = getItem(next, player);
-      repaired.durability = Math.min(repairLimit, itemDurability(repaired) + 85);
-      if (equip) equip(player, repaired);
-      }); } finally { this._keepSelection = false; }
-      if (!repairedSuccessfully || !position) return;
-      const grid = position.source === 'stash' ? '#raid-stash' : position.key === 'itemSlots' ? '#raid-kit' : '#raid-gear';
-      const index = position.key === 'handSlots' ? this.profile.kit.equipmentSlots.length + position.index : position.index;
-      this.root.querySelector(grid)?.children[index]?.click();
-    }, !stashInventory(this.profile,new Player()).hasMaterials(costs)]);
+      this.openQuantityDialog('Repair', item, 1, (next, player) => {
+        const repaired = getItem(next, player);
+        if (!repaired || repaired.kind !== item.kind || repaired.key !== item.key) return 'Item is no longer available.';
+        if (itemDurability(repaired) >= repairLimit) return 'Item does not need repair.';
+        const inventory = stashInventory(next, player);
+        if (!inventory.consumeMaterials(costs)) return 'Missing repair kit in stash.';
+        next.stash = inventory.itemSlots;
+        repaired.durability = Math.min(repairLimit, itemDurability(repaired) + 85);
+        if (equip) equip(player, repaired);
+      }, costs);
+    }]);
   }
 
   addRecycleAction(item, actions, recycle) {
@@ -1594,27 +1597,31 @@ export class RaidBase {
       }
       if (repairCosts) {
         const stash = stashInventory(this.profile, new Player());
-        const terms = [...Object.entries(repairCosts).map(([key, amount]) => ({
-          item: { kind: 'material', key }, label: String(amount), missing: stash.countMaterial(key) < amount,
-        })), { item, label: '100%' }];
-        repairUnavailable = terms.some((term) => term.missing);
-        terms.forEach(({ item: term, label, missing }, index) => {
-          if (index > 0) {
-            const operator = document.createElement('span');
-            this.pixelLabel(operator, index === terms.length - 1 ? '=' : '+');
-            preview.append(operator);
-          }
+        preview.replaceChildren();
+        for (const [key, cost] of Object.entries(repairCosts)) {
+          const entry = { kind: 'material', key, amount: 1 };
+          const have = stash.countMaterial(key);
+          repairUnavailable ||= have < cost;
           const group = document.createElement('div');
-          if (missing) group.classList.add('raid-repair-missing');
+          group.classList.toggle('raid-repair-missing', have < cost);
           const icon = document.createElement('img');
-          icon.src = getItemIconSrc(term);
-          icon.alt = getItemDisplayName(term);
-          icon.title = missing ? `${icon.alt} (${stash.countMaterial(term.key)}/${label})` : icon.alt;
-          const amount = document.createElement('span');
-          this.pixelLabel(amount, label);
-          group.append(icon, amount);
+          icon.src = getItemIconSrc(entry);
+          icon.alt = '';
+          const label = document.createElement('span');
+          this.pixelLabel(label, getItemDisplayName(entry) + '  ' + have + ' / ' + cost);
+          group.append(icon, label);
           preview.append(group);
-        });
+        }
+        const result = document.createElement('div');
+        result.className = 'raid-repair-result';
+        const icon = document.createElement('img');
+        icon.src = getItemIconSrc(item);
+        icon.alt = getItemDisplayName(item);
+        const durability = document.createElement('span');
+        const before = itemDurability(item);
+        this.pixelLabel(durability, Math.ceil(before) + '% - ' + Math.ceil(Math.min(MAX_DURABILITY, before + 85)) + '%');
+        result.append(icon, durability);
+        preview.append(result);
         return;
       }
       const count = slider.valueAsNumber;
@@ -1923,26 +1930,19 @@ export class RaidBase {
     }
     if (item.kind === 'weapon' && WEAPONS[item.key]) {
       const required = getWeaponAmmoType(item.key);
-      const loaded = ammoFamily(item.loadedAmmoType) === required ? item.loadedAmmoType : required;
-      const rows = [
-        ['Required ammo:', required],
-        [item.ammo > 0 ? 'Loaded ammo:' : 'Loaded ammo: Empty', item.ammo > 0 ? loaded : null],
-      ];
-      for (const [text, ammoType] of rows) {
-        const row = document.createElement('span');
-        row.className = 'weapon-tooltip-ammo-row';
-        const label = createPixelTextImg(text, PIXEL_TEXT_SCALE_SM);
-        label.alt = text;
-        row.append(label);
-        if (ammoType) {
-          const icon = document.createElement('img');
-          icon.className = 'weapon-tooltip-ammo';
-          icon.src = ammoSpritePath(ammoType);
-          icon.alt = AMMO_TYPES[ammoType]?.name ?? 'Ammo';
-          row.append(icon);
-        }
-        description.append(row);
-      }
+      const ammo = item.ammo ?? WEAPONS[item.key].magSize;
+      const ammoType = ammo > 0 && ammoFamily(item.loadedAmmoType) === required ? item.loadedAmmoType : required;
+      const text = ammo + '/' + WEAPONS[item.key].magSize;
+      const row = document.createElement('span');
+      row.className = 'weapon-tooltip-ammo-row';
+      const label = createPixelTextImg(text, PIXEL_TEXT_SCALE_SM);
+      label.alt = text;
+      const icon = document.createElement('img');
+      icon.className = 'weapon-tooltip-ammo';
+      icon.src = ammoSpritePath(ammoType);
+      icon.alt = AMMO_TYPES[ammoType]?.name ?? 'Ammo';
+      row.append(label, icon);
+      description.append(row);
     }
     title.className = 'inv-context-title';
     description.classList.add('inv-context-desc');

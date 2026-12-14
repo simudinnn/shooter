@@ -74,6 +74,7 @@ function materialLootWeight(entry) {
   const base = RARITY_WEIGHT[entry.rarity] ?? 1;
   const { key } = entry;
   if (key === 'blueprint' || key === 'cash') return base;
+  if (key.endsWith('_pack')) return base * 0.45;
   return base * (VALUABLE_LOOT_MULTIPLIERS[key] ?? (BASIC_MATERIAL_KEYS.includes(key) ? 0.3 : 0.75));
 }
 
@@ -347,7 +348,8 @@ export function rollChestLoot(variant = 'chest_wood', night = false) {
     slots[i] = rollChestLootSlot(night);
   }
   if (variant==='chest_crate') {
-    const valuable=()=>({kind:'material',key:['electrical_comp','phone','electrical_trans','fuel','industrial_pack','laptop','keycard'][Math.floor(Math.random()*7)],amount:1});
+    const valuables = ['electrical_comp', 'phone', 'electrical_trans', 'fuel', 'laptop', 'keycard'];
+    const valuable=()=>({kind:'material',key:(Math.random() < 0.08 ? 'industrial_pack' : valuables[Math.floor(Math.random() * valuables.length)]),amount:1});
     slots[0]=Math.random()<0.06?resolveBlueprint({kind:'material',key:'blueprint',amount:1}):valuable();slots[1]=rollChestBandageItem();slots[2]=Math.random()<0.5?rollChestAmmoItem():valuable();
   }
   if (['chest_military','chest_millitary'].includes(variant)) {
@@ -363,14 +365,16 @@ export function rollChestLoot(variant = 'chest_wood', night = false) {
       const keys = Object.keys(SPECIAL_AMMO_BOXES);
       slots[1] = { kind: 'material', key: keys[Math.floor(Math.random() * keys.length)], amount: 1 };
     }
-    slots[2]={kind:'material',key:'military_pack',tier:Math.random()<0.12?3:Math.random()<0.55?2:1,amount:1};
+    if (Math.random() < (night ? 0.38 : 0.22)) {
+      slots[2] = { kind: 'material', key: 'military_pack', tier: rollPackTier(), amount: 1 };
+    }
     slots[3]=Math.random()<0.5?{kind:'consumable',key:'medkit',amount:1}:{kind:'material',key:Math.random()<0.3?'keycard':'electrical_comp',amount:1};
   }
   if (night && Math.random() < 0.32) {
     const index = slots.findIndex(slot => !slot);
     if (index >= 0) {
-      const keys = ['laptop', 'jewlery', 'electrical_trans', 'industrial_pack', 'keycard'];
-      const key = keys[Math.floor(Math.random() * keys.length)];
+      const keys = ['laptop', 'jewlery', 'electrical_trans', 'keycard'];
+      const key = Math.random() < 0.08 ? 'industrial_pack' : keys[Math.floor(Math.random() * keys.length)];
       slots[index] = { kind: 'material', key, amount: 1,
         ...(['industrial_pack', 'keycard'].includes(key) ? { tier: 2 } : {}) };
     }
@@ -425,8 +429,7 @@ export function getItemDescription(item) {
     const w = WEAPONS[item.key];
     if (!w) return DISPLAY_ONLY_GUNS[item.key] ? 'Can be stored or sold. Cannot be equipped yet.' : '';
     const mode = w.automatic ? 'Automatic' : 'Semi-auto';
-    const ammo = item.ammo ?? w.magSize;
-    return `${mode}, ${w.damage} damage, ${ammo}/${w.magSize} in mag. Durability ${Math.ceil(itemDurability(item))}%.`;
+    return `${mode}, ${w.damage} damage. Durability ${Math.ceil(itemDurability(item))}%.`;
   }
   if (item.kind === 'melee') {
     const m = MELEE_WEAPONS[item.key];
@@ -461,16 +464,18 @@ export function getItemDescription(item) {
     return getThrowableDescription(normalized.key);
   }
   if (item.kind === 'material') {
-    const tools={mine:'Place on clear ground. Explodes when stepped on after arming.',barbed_wire:'Place on the ground. Slows and damages anyone crossing it. Wears out with use or can be destroyed with melee hits.',gas_bottle:'Place on the ground. Explodes when shot.',radar:'Carry to detect packs inside chests within 30 metres.',generator:'Portable generator. Its purpose is not assigned yet.',keycard:'Tier '+packTier(item)+' keycard. Use, then click a locked door of this tier or lower. Consumed on unlocking.',key:'Use, then click a locked wooden door. Consumed on unlocking.',laptop:'Valuable electronics to sell to the trader.',phone:'Valuable electronics to sell to the trader.'};
+    const tools={mine:'Place on clear ground. Explodes when stepped on after arming.',barbed_wire:'Place on the ground. Slows and damages anyone crossing it. Wears out with use or can be destroyed with melee hits.',gas_bottle:'Place on the ground. Explodes when shot.',radar:'Carry to detect packs inside chests within 30 metres.',generator:'Portable generator. Its purpose is not assigned yet.',keycard:'Access card for tier '+packTier(item)+' security doors.',key:'Key for wooden doors.',laptop:'Valuable electronics to sell to the trader.',phone:'Valuable electronics to sell to the trader.'};
     if(tools[item.key])return tools[item.key];
-    if (isPack(item)) return 'Tier '+packTier(item)+' sealed pack. Open for random loot or sell. Rare weapons and blueprints are not guaranteed.';
+    if (isPack(item)) return 'Contains random loot.';
     const specialAmmo = SPECIAL_AMMO_BOXES[item.key];
     if (specialAmmo) return 'Open for ' + specialAmmo.amount + ' rounds. ' + getItemDescription({ kind: 'ammo', ammoType: specialAmmo.type });
     if (AMMO_BOX_AMOUNTS[item.key]) return 'Open for ' + AMMO_BOX_AMOUNTS[item.key] + ' rounds.';
     if (item.key.endsWith('_box')) return 'Sealed ammunition box. Open for ammunition.';
     if (item.key === 'blueprint') return 'Study at base to permanently unlock this item in the shop.';
     if (item.key === 'blueprint_old') return 'Already studied blueprint. Valuable to traders.';
-    if (item.key.endsWith('_kit')) return 'Repair kit. No additional materials required.';
+    if (item.key === 'repair_kit') return 'Repairs firearms and melee weapons.';
+    if (item.key === 'sewing_kit') return 'Repairs clothing and backpacks.';
+    if (item.key === 'upgrade_kit') return 'Upgrade kit.';
     if (item.key === 'fuel') return 'Fuel for machinery. Can also be sold.';
     return 'Valuable. Sell in the safe zone.';
   }

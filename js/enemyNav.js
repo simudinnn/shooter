@@ -44,7 +44,6 @@ export const LAST_KNOWN_REACH = TILE * 0.45;
 export const ENEMY_INVESTIGATE_MIN = 4.0;
 export const ENEMY_ALERT_DETECT_MULT = 1.2;
 export const ENEMY_ALERT_WANDER_SPEED = 0.82;
-export const ENEMY_IDLE_FORGET_TIME = 5.0;
 
 export const SPIDER_DETECT_RANGE = 26;
 export const SCOUT_DETECT_RANGE = 30;
@@ -1103,9 +1102,12 @@ export function isEnemyOnPlayerScreen(robot, player) {
     && Math.abs(robot.z - player.z) <= INTERNAL_H / (2 * PPU);
 }
 
+export const playerFootstepRadius = sprinting => sprinting ? 13 : 3.5;
+
 export function hearPlayerNoise(robot, player, radius, time = 0) {
   if (!robot.alive || robot.emerging || robot.passive || robot.chasing || robot.aggroByHit) return;
   if (Math.hypot(robot.x - player.x, robot.z - player.z) > radius) return;
+  robot.lastHeardPlayerTime = time;
   if (robot.type === 'raider') {
     robot.heardPlayerAt = { x: player.x, z: player.z, until: time + 4 };
     return;
@@ -1128,7 +1130,7 @@ export function canEnemySeePlayer(robot, player, world, buildings, detectRange) 
   const inHeadlamp = dist < (player.headlampRange ?? 0)
     && (-dx * Math.sin(player.angle) - dz * Math.cos(player.angle)) > dist * 0.91;
   const closeRange = Math.max(2.4, detectRange * (facing < -0.25 ? 0.23 : 0.55));
-  if (!inHeadlamp && !robot.chasing && !robot.aggroByHit && facing < 0.28 && dist > closeRange) return false;
+  if (!inHeadlamp && (!robot.chasing || robot.heardNoise) && !robot.aggroByHit && facing < 0.28 && dist > closeRange) return false;
   return hasCombatSight(world, robot, player);
 }
 
@@ -1145,6 +1147,7 @@ export function hasCombatSight(world, from, to) {
 
 export function updateEnemySpotTimer(robot, canSee, dt) {
   if (canSee) robot.spotTimer = (robot.spotTimer ?? 0) + dt;
+  else if (robot.heardNoise) robot.spotTimer = Math.max(0, (robot.spotTimer ?? 0) - dt * 2);
   else if (!robot.aggroByHit && !robot.chasing) robot.spotTimer = 0;
 }
 
@@ -1253,12 +1256,7 @@ export function advanceEnemySearchPhase(robot, canSee, dt, player, buildings) {
   }
 
   const idle = robot._nav?.idleTime ?? 0;
-  const anchored = robot._nav?.anchorTime ?? 0;
-  if (idle >= ENEMY_IDLE_FORGET_TIME || anchored >= ENEMY_IDLE_FORGET_TIME) {
-    return { forget: true };
-  }
-
-  if (player && buildings && isPlayerBehindClosedDoor(player, buildings)) {
+  if (!robot.hasLastKnown && !canSee && player && buildings && isPlayerBehindClosedDoor(player, buildings)) {
     const enemyBld = buildings.getEntityBuildingAt?.(robot);
     const playerBld = getPlayerBuilding(buildings, player);
     if (playerBld && playerBld !== enemyBld) {
@@ -1269,7 +1267,7 @@ export function advanceEnemySearchPhase(robot, canSee, dt, player, buildings) {
     }
   }
 
-  if (player && buildings && idle >= 3.0) {
+  if (!robot.hasLastKnown && !canSee && player && buildings && idle >= 3.0) {
     const playerBld = getPlayerBuilding(buildings, player);
     const enemyBld = buildings.getEntityBuildingAt?.(robot);
     if (playerBld?.doorOpen && playerBld !== enemyBld) {
@@ -1307,7 +1305,7 @@ export function advanceEnemySearchPhase(robot, canSee, dt, player, buildings) {
 
   if (robot.searchPhase === 'investigate') {
     robot.investigateTimer = (robot.investigateTimer ?? 0) + dt;
-    if (robot.investigateTimer >= 6 || (isAtLastKnown(robot) && robot.investigateTimer >= ENEMY_INVESTIGATE_MIN)) {
+    if (robot.investigateTimer >= 9 || (isAtLastKnown(robot) && robot.investigateTimer >= ENEMY_INVESTIGATE_MIN)) {
       robot.searchPhase = 'search';
       robot.searchTimer = 0;
     }

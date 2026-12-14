@@ -24,7 +24,7 @@ export const ENTITY_CHUNK_RADIUS = 4;
 export const ENTITY_DESPAWN_DIST = ENTITY_CHUNK_RADIUS * CHUNK_WORLD + 40;
 
 /** Soft caps within despawn range — keeps the world from flooding. */
-export const MAX_NEARBY_SPIDERS = 52;
+export const MAX_NEARBY_SPIDERS = 58;
 export const MAX_NEARBY_CHESTS = 10;
 /** Wilderness per-chunk spawn chance (away from towns). */
 export const SPIDER_CHUNK_CHANCE = 0.57;
@@ -376,7 +376,7 @@ export class ChunkEntityManager {
     }
 
     const roll = hash01(chunk.cx * 7 + 13, chunk.cz * 11 + 29);
-    const spawnChance = Math.min(1, this._robotSpawnChanceForChunk(center.x, center.z) * (this.world.nightRaid ? 1.75 : 1.25));
+    const spawnChance = Math.min(1, this._robotSpawnChanceForChunk(center.x, center.z) * (this.world.nightRaid ? 2.10 : 1.55));
     if (roll >= spawnChance) {
       chunk.spidersSpawned = true;
       return;

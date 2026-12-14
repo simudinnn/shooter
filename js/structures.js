@@ -50,6 +50,6 @@ export function generateStructureMap(structures,{seed=1,width=125,height=125,cou
  const usedProps=new Set(map.layers.props.map(p=>p.x+','+p.y));
  const open=(x,y,pad=0)=>!placed.some(p=>x>=p.x-pad&&x<p.x+p.w+pad&&y>=p.y-pad&&y<p.y+p.h+pad)&&!reserved.some(p=>Math.abs(x-p.x)<3&&Math.abs(y-p.y)<3);
  for(let i=0;i<700;i++){const x=margin+Math.floor(random()*(width-margin*2)),y=margin+Math.floor(random()*(height-margin*2));if(!open(x,y,2)||tiles.has(x+','+y)||usedProps.has(x+','+y))continue;usedProps.add(x+','+y);map.layers.props.push({x,y,asset:random()<.12?'assets/buildings/foliage/foliage_tree.png':'assets/buildings/foliage/foliage_grass.png',plane:0});}
- map.layers.props.push({x:margin+2,y:my,asset:'marker:player-spawn'},{x:width-margin-3,y:my,asset:'assets/world/hatch_closed.png'},{x:mx,y:margin+2,asset:'assets/world/hatch_closed.png'});
+ map.layers.props.push({x:margin+2,y:my,asset:'marker:player-spawn'},{x:width-margin-3,y:my,asset:'assets/buildings/misc/hatch_closed.png'},{x:mx,y:margin+2,asset:'assets/buildings/misc/hatch_closed.png'});
  map.layers.tiles=[...tiles.values()];map.placements=placed;return map;
 }

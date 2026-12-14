@@ -16,7 +16,7 @@ const MATERIAL_ASSET_PATHS = Object.fromEntries(
 
 const DEAD_ENEMY_TYPES = ['spider', 'scout'];
 const DEAD_ENEMY_ASSET_PATHS = Object.fromEntries(
-  DEAD_ENEMY_TYPES.map((type) => [`${type}_dead`, `assets/enemies/${type}_dead.png`]),
+  DEAD_ENEMY_TYPES.map(type => [`${type}_dead`, 'assets/enemies/zombies/walker/zombie_dead1.png']),
 );
 
 const CHARACTER_CLIPS = ['idle', 'walk', 'run'];
@@ -176,6 +176,8 @@ const CORE_ASSETS = {
   shotgun_ammo: 'assets/items/weapons/shotgun_ammo.png',
   sniper_ammo: 'assets/items/weapons/sniper_ammo.png',
   bandage: 'assets/items/consumable/bandage.png',
+  apple: 'assets/items/consumable/apple.png',
+  medkit: 'assets/items/consumable/medkit.png',
   armor_plate: 'assets/items/consumable/armor_plate.png',
   vaccine: 'assets/items/consumable/vaccine.png',
   inv_lock: 'assets/items/misc/lock.png',

@@ -260,7 +260,7 @@
       {
         "x": 4,
         "y": 8,
-        "asset": "assets/world/floor_path.png",
+        "asset": "assets/buildings/floor/path.png",
         "plane": 0
       }
     ],
@@ -598,7 +598,7 @@
       {
         "x": 2,
         "y": 8,
-        "asset": "assets/world/foliage_bush.png",
+        "asset": "assets/buildings/foliage/foliage_bush.png",
         "plane": 0,
         "offsetX": 4,
         "offsetY": -8
@@ -606,7 +606,7 @@
       {
         "x": 5,
         "y": 8,
-        "asset": "assets/world/foliage_bush2.png",
+        "asset": "assets/buildings/foliage/foliage_bush2.png",
         "plane": 0,
         "offsetX": 5,
         "offsetY": -8
@@ -614,7 +614,7 @@
       {
         "x": 7,
         "y": 7,
-        "asset": "assets/world/foliage_grass_tall.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall.png",
         "plane": 2,
         "offsetX": 7,
         "offsetY": 4
@@ -622,7 +622,7 @@
       {
         "x": 8,
         "y": 6,
-        "asset": "assets/world/foliage_grass_tall2.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall2.png",
         "plane": 0,
         "offsetX": -5,
         "offsetY": -4
@@ -630,7 +630,7 @@
       {
         "x": 8,
         "y": 1,
-        "asset": "assets/world/foliage_grass_tall.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall.png",
         "plane": 0,
         "offsetX": -6,
         "offsetY": -2
@@ -638,7 +638,7 @@
       {
         "x": 4,
         "y": 1,
-        "asset": "assets/world/foliage_grass_tall2.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall2.png",
         "plane": 1,
         "offsetX": 6,
         "offsetY": -5
@@ -646,7 +646,7 @@
       {
         "x": 1,
         "y": 1,
-        "asset": "assets/world/foliage_grass_tall2.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall2.png",
         "plane": 2,
         "offsetX": -7,
         "offsetY": -3
@@ -654,7 +654,7 @@
       {
         "x": 0,
         "y": 7,
-        "asset": "assets/world/foliage_grass_tall2.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall2.png",
         "plane": 0,
         "offsetX": 7,
         "offsetY": 4
@@ -662,7 +662,7 @@
       {
         "x": 1,
         "y": 8,
-        "asset": "assets/world/foliage_grass_tall2.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall2.png",
         "plane": 1,
         "offsetX": 6,
         "offsetY": -8
@@ -670,7 +670,7 @@
       {
         "x": 0,
         "y": 3,
-        "asset": "assets/world/foliage_grass_tall2.png",
+        "asset": "assets/buildings/foliage/foliage_grass_tall2.png",
         "plane": 1,
         "offsetX": 4,
         "offsetY": 5
@@ -678,7 +678,7 @@
       {
         "x": 3,
         "y": 8,
-        "asset": "assets/world/foliage_grass3.png",
+        "asset": "assets/buildings/foliage/foliage_grass3.png",
         "plane": 0,
         "offsetX": 0,
         "offsetY": -2
@@ -686,7 +686,7 @@
       {
         "x": 6,
         "y": 8,
-        "asset": "assets/world/foliage_grass2.png",
+        "asset": "assets/buildings/foliage/foliage_grass2.png",
         "plane": 0,
         "offsetX": 7,
         "offsetY": 1
@@ -694,7 +694,7 @@
       {
         "x": 8,
         "y": 7,
-        "asset": "assets/world/foliage_grass3.png",
+        "asset": "assets/buildings/foliage/foliage_grass3.png",
         "plane": 0,
         "offsetX": 1,
         "offsetY": -1
@@ -702,7 +702,7 @@
       {
         "x": 8,
         "y": 2,
-        "asset": "assets/world/foliage_grass2.png",
+        "asset": "assets/buildings/foliage/foliage_grass2.png",
         "plane": 0,
         "offsetX": -5,
         "offsetY": -6
@@ -710,7 +710,7 @@
       {
         "x": 8,
         "y": 0,
-        "asset": "assets/world/foliage_grass2.png",
+        "asset": "assets/buildings/foliage/foliage_grass2.png",
         "plane": 0,
         "offsetX": -7,
         "offsetY": 6
@@ -718,7 +718,7 @@
       {
         "x": 5,
         "y": 0,
-        "asset": "assets/world/foliage_grass.png",
+        "asset": "assets/buildings/foliage/foliage_grass.png",
         "plane": 0,
         "offsetX": 4,
         "offsetY": 4
@@ -726,7 +726,7 @@
       {
         "x": 4,
         "y": 0,
-        "asset": "assets/world/foliage_grass2.png",
+        "asset": "assets/buildings/foliage/foliage_grass2.png",
         "plane": 0,
         "offsetX": -2,
         "offsetY": 1
@@ -734,7 +734,7 @@
       {
         "x": 1,
         "y": 0,
-        "asset": "assets/world/foliage_grass3.png",
+        "asset": "assets/buildings/foliage/foliage_grass3.png",
         "plane": 0,
         "offsetX": -1,
         "offsetY": 3
@@ -742,7 +742,7 @@
       {
         "x": 0,
         "y": 2,
-        "asset": "assets/world/foliage_grass4.png",
+        "asset": "assets/buildings/foliage/foliage_grass4.png",
         "plane": 0,
         "offsetX": 2,
         "offsetY": -7
@@ -750,7 +750,7 @@
       {
         "x": 0,
         "y": 5,
-        "asset": "assets/world/foliage_grass4.png",
+        "asset": "assets/buildings/foliage/foliage_grass4.png",
         "plane": 0,
         "offsetX": 1,
         "offsetY": -4
@@ -758,7 +758,7 @@
       {
         "x": 0,
         "y": 7,
-        "asset": "assets/world/foliage_grass2.png",
+        "asset": "assets/buildings/foliage/foliage_grass2.png",
         "plane": 1,
         "offsetX": 4,
         "offsetY": -4
@@ -766,7 +766,7 @@
       {
         "x": 1,
         "y": 8,
-        "asset": "assets/world/foliage_grass2.png",
+        "asset": "assets/buildings/foliage/foliage_grass2.png",
         "plane": 2,
         "offsetX": -6,
         "offsetY": 0
@@ -774,7 +774,7 @@
       {
         "x": 2,
         "y": 8,
-        "asset": "assets/world/foliage_grass3.png",
+        "asset": "assets/buildings/foliage/foliage_grass3.png",
         "plane": 1,
         "offsetX": -6,
         "offsetY": 0

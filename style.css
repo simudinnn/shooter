@@ -2767,31 +2767,6 @@ body.game-active.mobile-ui .inv-combine-btn {
   .raid-base-top nav button { padding: 7px 5px; }
 }
 
-#raid-extract-hud {
-  position: fixed;
-  top: max(12px, calc(env(safe-area-inset-top) + 8px));
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 5px 8px;
-  background: var(--tooltip-bg);
-  border: 1px solid var(--tooltip-border);
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #efe5d3;
-  font-size: clamp(12px, 1.1vw, 18px);
-  white-space: nowrap;
-}
-
-#raid-extract-hud:has(#raid-hatch-status:empty) {
-  display: none;
-}
-
-body.mobile-ui #raid-extract-hud {
-  top: max(8px, calc(env(safe-area-inset-top) + 6px));
-}
-#raid-hatch-status:empty { display: none; }
 #raid-results {
   --raid-result-accent: #a6c48d;
   position: fixed;
@@ -3595,7 +3570,7 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
   body:not(.mobile-ui) #hud :is(#hud-time, #hud-bottom-left, #weapon-panel) {
     zoom: var(--desktop-ui-scale);
   }
-  body:not(.mobile-ui) #hud :is(#interact-prompt, #raid-extract-hud) .inv-pixel-text-img {
+  body:not(.mobile-ui) #hud #interact-prompt .inv-pixel-text-img {
     zoom: var(--desktop-ui-scale);
   }
 }
@@ -3715,6 +3690,7 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
 @keyframes raid-radar-sweep { to { rotate: 1turn; } }
 .raid-station-description { margin: 0 0 10px; }
 #raid-base .raid-repair-missing { opacity: .4; }
+#raid-base .raid-recycle-preview > .raid-repair-result { flex-basis: 100%; justify-content: center; }
 #raid-base #raid-selection .raid-tooltip-operation {
   box-sizing: border-box;
   width: 100%;
@@ -3888,7 +3864,7 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
 }
 #pause-menu #raid-pause-challenges { padding: 8px 10px; border-block: 1px solid #95734570; }
 #pause-menu .menu-btn-stack { gap: 7px; align-items: stretch; }
-body.game-active :is(#hud-time, #health-bar-wrap, #interact-prompt, #raid-extract-hud) {
+body.game-active :is(#hud-time, #health-bar-wrap, #interact-prompt) {
   border-color: #ad8851aa;
   box-shadow: inset 0 0 0 1px #95734544;
 }
@@ -6226,13 +6202,17 @@ body.game-active #health-bar.infected {
 body.game-active :is(#health-bar, #armor-bar)[style*="width: 0%"] { visibility: hidden; }
 body.mobile-ui :is(#mobile-controls button, #mb-pause) { box-shadow: none !important; }
 #mb-quick-use[hidden] { display: none !important; }
-.weapon-tooltip-ammo {
+.weapon-tooltip-ammo-row > .weapon-tooltip-ammo {
+  --ammo-icon-size: 34px;
   display: block;
-  width: 26px;
-  height: 26px;
+  width: var(--ammo-icon-size);
+  height: var(--ammo-icon-size);
+  flex: 0 0 var(--ammo-icon-size);
   image-rendering: pixelated;
   object-fit: contain;
-  margin-top: 4px;
+}
+.weapon-tooltip-ammo-row > .weapon-tooltip-ammo[src*="/pistol_ammo"] {
+  --ammo-icon-size: 40px;
 }
 
 .weapon-tooltip-ammo-row {
@@ -6241,7 +6221,6 @@ body.mobile-ui :is(#mobile-controls button, #mb-pause) { box-shadow: none !impor
   gap: 6px;
   margin-top: 4px;
 }
-.weapon-tooltip-ammo-row > .weapon-tooltip-ammo { flex: 0 0 26px; margin: 0; }
 
 #desktop-hotbar {
   position: absolute;

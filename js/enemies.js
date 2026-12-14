@@ -9,6 +9,7 @@ import {
   hasCombatSight,
   ensureNavState,
   updateEnemySpotTimer,
+  isEnemySpotted,
   shouldEnemyChase,
   isEnemyAlert,
   hasLostSightForGood,
@@ -79,7 +80,7 @@ export class Robot {
     this.chasing = false;
     this.aggroByHit = false;
     this.spotTimer = 0;
-    this.reactionDelay = 0.3 + Math.random() * 1.7;
+    this.reactionDelay = isZombieType(type) ? 1.3 + Math.random() * 1.1 : 0.3 + Math.random() * 1.7;
     this.lostSightTimer = 0;
     this.moving = false;
     this.moveSpeed = 0;
@@ -637,8 +638,9 @@ export class Robot {
     const dist = Math.sqrt(dx * dx + dz * dz);
     const chaseRange = 58 * (player.getStealthMult?.() ?? 1);
     const detectRange = getEnemyDetectRange(this, player, this.detectRange ?? SPIDER_DETECT_RANGE);
-    const canSee = canEnemySeePlayer(this, player, world, buildings, detectRange);
-    updateEnemySpotTimer(this, canSee, dt);
+    const hasSight = canEnemySeePlayer(this, player, world, buildings, detectRange);
+    updateEnemySpotTimer(this, hasSight, dt);
+    const canSee = hasSight && (!isZombieType(this.type) || isEnemySpotted(this));
     updateEnemyLastKnown(this, player, canSee);
 
     this._doorNow=time;
@@ -667,7 +669,9 @@ export class Robot {
     }
     if (chasing) {
       this.chasing = true;
-      this.angle = Math.atan2(dx, dz);
+      this.angle = isZombieType(this.type) && !canSee && this.hasLastKnown
+        ? Math.atan2(this.lastKnownX - this.x, this.lastKnownZ - this.z)
+        : Math.atan2(dx, dz);
 
       if (
         canSee
@@ -1017,7 +1021,9 @@ export class Raider extends Robot {
     }
     if (target !== this.reactionTarget) {
       this.reactionTarget = target;
-      this.reactionLeft = target ? 0.3 + Math.random() * 1.7 : 0;
+      this.reactionLeft = !target ? 0 : isZombieType(target.type)
+        ? 0.2 + Math.random() * 0.45
+        : 0.3 + Math.random() * 1.7;
     }
     this.reactionLeft = Math.max(0, (this.reactionLeft ?? 0) - dt);
     const attackReady = this.reactionLeft === 0;
@@ -1030,10 +1036,12 @@ export class Raider extends Robot {
       this.exitBuilding = null;
       this.lastCombatSight = { x: target.x, z: target.z, building: buildings.getEntityBuildingAt(target), target, until: time + 12 };
     }
+    if (this.lastCombatSight && time >= this.lastCombatSight.until) this.lastCombatSight = null;
+    const lastSight = this.lastCombatSight;
     const melee = MELEE_WEAPONS[this.weaponKey];
     const incoming = melee ? this._incomingShotDodge(bullets) : null;
     const threat = incoming?.threat ?? target
-      ?? (time < (this.lastCombatSight?.until ?? 0) ? this.lastCombatSight : null);
+      ?? lastSight;
     const needsHeal = this.health <= this.maxHealth * 0.4 && this.bandages > 0;
     const pressed = target && range < 8;
     const outnumbered = target && range < 17 && secondScore - bestScore < 7;
@@ -1043,11 +1051,10 @@ export class Raider extends Robot {
       if (cover) {
         this.retreat = { cover, threat, until: time + 8, healTime: 0, health: this.health };
         this.exitBuilding = null;
-        this.lastCombatSight = null;
       }
     }
     this.indoorTime = inside ? this.indoorTime + dt : 0;
-    if (!this.retreat && !target && inside && this.indoorTime > 15 && this.lastCombatSight?.building !== inside && this.lootTarget?.homeBuilding !== inside) {
+    if (!this.retreat && !target && !lastSight && inside && this.indoorTime > 15 && this.lootTarget?.homeBuilding !== inside) {
       this.exitBuilding = inside;
       if (this.lootTarget?.homeBuilding === inside) {
         this.lootTarget = null;
@@ -1120,8 +1127,15 @@ export class Raider extends Robot {
     } else {
       this.fireCooldown = Math.max(this.fireCooldown, 0.4);
       const heard = this.heardPlayerAt;
-      if (heard && time < heard.until && Math.hypot(heard.x - this.x, heard.z - this.z) > 2) {
-        this._runToward(dt, heard, world, robots, buildings, time, 0.75);
+      const lead = heard && time < heard.until ? heard : lastSight;
+      if (lead) {
+        this.searchPhase = 'investigate';
+        if (Math.hypot(lead.x - this.x, lead.z - this.z) > 2) {
+          this._runToward(dt, lead, world, robots, buildings, time, lastSight ? 0.85 : 0.75);
+        } else {
+          this.searchPhase = 'search';
+          this.angle += Math.cos(time * 2) * dt * 1.65;
+        }
       } else {
         this.heardPlayerAt = null;
         this._patrolGuardPost(dt, world, robots, buildings, time);

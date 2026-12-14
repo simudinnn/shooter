@@ -66,12 +66,13 @@ export class DayNightCycle {
 
 let nightLayer;
 let headlampMask;
-const coneEdge = angle => {
-  const t = Math.max(0, Math.min(1, (0.57 - Math.abs(angle)) / 0.30));
-  return t * t * (3 - 2 * t);
+let muzzleFlashMask;
+const smoothstep = t => {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
 };
 
-function createBeamMask() {
+function createBeamMask(soft = true) {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -83,8 +84,9 @@ function createBeamMask() {
       const dy = (y + 0.5 - size / 2) / (size / 2);
       const distance = Math.hypot(dx, dy);
       const angle = Math.abs(Math.atan2(dy, dx));
-      const edge = coneEdge(angle);
-      const beam = Math.max(0, 1 - distance) ** 0.65 * edge;
+      const edge = smoothstep(soft ? (0.68 - angle) / 0.59 : (0.57 - angle) / 0.30);
+      const falloff = soft ? smoothstep((1 - distance) / 0.93) : Math.max(0, 1 - distance) ** 0.65;
+      const beam = falloff * edge;
       pixels.data.set([255, 190, 110, Math.round(255 * beam)], (y * size + x) * 4);
     }
   }
@@ -127,7 +129,7 @@ export function applyNightOverlay(ctx, w, h, nightFactor, lamp = null, flashes =
   if (flashes.length) {
     shade.save();
     shade.globalCompositeOperation = 'destination-out';
-    headlampMask ??= createBeamMask();
+    muzzleFlashMask ??= createBeamMask(false);
     for (const { x, y, angle, strength, clip } of flashes) {
       const radius = 37;
       shade.save();
@@ -135,7 +137,7 @@ export function applyNightOverlay(ctx, w, h, nightFactor, lamp = null, flashes =
       shade.translate(x, y);
       shade.rotate(Math.PI / 2 - angle);
       shade.globalAlpha = strength;
-      shade.drawImage(headlampMask, -radius, -radius, radius * 2, radius * 2);
+      shade.drawImage(muzzleFlashMask, -radius, -radius, radius * 2, radius * 2);
       shade.restore();
     }
     shade.restore();
