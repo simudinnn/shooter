@@ -80,7 +80,7 @@ export class Robot {
     this.chasing = false;
     this.aggroByHit = false;
     this.spotTimer = 0;
-    this.reactionDelay = isZombieType(type) ? 1.3 + Math.random() * 1.1 : 0.3 + Math.random() * 1.7;
+    this.reactionDelay = isZombieType(type) ? 0.8 + Math.random() * 0.7 : 0.3 + Math.random() * 1.7;
     this.lostSightTimer = 0;
     this.moving = false;
     this.moveSpeed = 0;

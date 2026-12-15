@@ -58,6 +58,25 @@ const HAND_SLOT_ICONS = ['weapon1.png', 'weapon2.png'];
 const CRAFT_PICK_COLS = 5;
 const CRAFT_PICK_GAP_PX = 4;
 
+export function positionTouchItemTooltip(anchor, box, left, top, right, bottom) {
+  const gap = 6;
+  const maxX = Math.max(left, right - box.width);
+  const maxY = Math.max(top, bottom - box.height);
+  const sideY = Math.max(top, Math.min(anchor.top + 16, maxY));
+  if (anchor.right + gap + box.width <= right) return { x: anchor.right + gap, y: sideY };
+  if (anchor.left - gap - box.width >= left) return { x: anchor.left - gap - box.width, y: sideY };
+
+  const above = Math.max(0, anchor.top - top - gap);
+  const below = Math.max(0, bottom - anchor.bottom - gap);
+  const useBelow = below >= Math.min(above, box.height);
+  const height = Math.min(box.height, useBelow ? below : above);
+  return {
+    x: Math.max(left, Math.min(anchor.left, maxX)),
+    y: useBelow ? anchor.bottom + gap : anchor.top - gap - height,
+    maxHeight: height,
+  };
+}
+
 export class InventoryUI {
   constructor(game) {
     this.game = game;
@@ -750,7 +769,10 @@ export class InventoryUI {
     const el = document.createElement('div');
     el.className = 'inv-context-menu inv-raid-context hidden';
     el.innerHTML = `
-      <p class="inv-context-title"></p>
+      <div class="item-tooltip-heading">
+        <img class="item-tooltip-preview" alt="">
+        <p class="inv-context-title"></p>
+      </div>
       <p class="inv-context-desc"></p>
       <div class="inv-context-actions"></div>
     `;
@@ -846,7 +868,6 @@ export class InventoryUI {
 
   _positionContextMenu(anchorEl) {
     if (!this._contextMenuEl || !anchorEl) return;
-    const overlap = this.game.mobile ? -4 : 6;
     const slotRect = anchorEl.getBoundingClientRect();
     this._contextMenuEl.style.visibility = 'hidden';
     const viewport = window.visualViewport;
@@ -857,28 +878,20 @@ export class InventoryUI {
     this._contextMenuEl.style.maxWidth = Math.max(0, maxX - minX) + 'px';
     this._contextMenuEl.style.maxHeight = Math.max(0, maxY - minY) + 'px';
     this._contextMenuEl.classList.remove('hidden');
-    const menuRect = this._contextMenuEl.getBoundingClientRect();
+    const box = this._contextMenuEl.getBoundingClientRect();
 
-    let left = slotRect.right - overlap;
-    let top = this.game.mobile?slotRect.top+16:slotRect.top + (slotRect.height - menuRect.height) * 0.5;
-
-    if (left + menuRect.width > maxX) {
-      left = slotRect.left - menuRect.width + overlap;
+    let left = slotRect.right - 6;
+    let top = slotRect.top + (slotRect.height - box.height) * 0.5;
+    if (this.game.mobile) {
+      const touch = positionTouchItemTooltip(slotRect, box, minX, minY, maxX, maxY);
+      left = touch.x;
+      top = touch.y;
+      if (touch.maxHeight !== undefined) this._contextMenuEl.style.maxHeight = touch.maxHeight + 'px';
+    } else {
+      if (left + box.width > maxX) left = slotRect.left - box.width + 6;
+      left = Math.max(minX, Math.min(left, maxX - box.width));
+      top = Math.max(minY, Math.min(top, maxY - box.height));
     }
-    if (this.game.mobile && (left < minX || left + menuRect.width > maxX)) {
-      const above = Math.max(0, slotRect.top - minY - 4);
-      const below = Math.max(0, maxY - slotRect.bottom - 4);
-      const useBelow = below >= Math.min(above, menuRect.height);
-      const room = useBelow ? below : above;
-      if (room >= 40) {
-        this._contextMenuEl.style.maxHeight = room + 'px';
-        top = useBelow ? slotRect.bottom + 4 : slotRect.top - Math.min(room, menuRect.height) - 4;
-        left = slotRect.left;
-      }
-    }
-    top = Math.max(minY, Math.min(top, maxY - this._contextMenuEl.offsetHeight));
-    left = Math.max(minX, Math.min(left, maxX - menuRect.width));
-
     this._contextMenuEl.style.left = `${left}px`;
     this._contextMenuEl.style.top = `${top}px`;
     this._contextMenuEl.style.visibility = 'visible';
@@ -910,6 +923,10 @@ export class InventoryUI {
     const handIndex = this._handIndexFromZone(container);
     const isEquippedHand = handIndex >= 0;
 
+    const preview = this._contextMenuEl.querySelector('.item-tooltip-preview');
+    const iconSrc = getItemIconSrc(item);
+    preview.hidden = !iconSrc;
+    if (iconSrc && preview.getAttribute('src') !== iconSrc) preview.src = iconSrc;
     const title = this._contextMenuEl.querySelector('.inv-context-title');
     const desc = this._contextMenuEl.querySelector('.inv-context-desc');
     const actions = this._contextMenuEl.querySelector('.inv-context-actions');

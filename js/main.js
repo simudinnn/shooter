@@ -1093,7 +1093,7 @@ class Game {
       if (!this.running || this.paused || this._panelOpen()) return;
       e.preventDefault();
       if (this._usingBinoculars() && e.deltaY !== 0) {
-        this.binocularDistance.valueAsNumber -= Math.sign(e.deltaY);
+        this.binocularDistance.valueAsNumber -= Math.sign(e.deltaY) * Number(this.binocularDistance.step);
         this.binocularDistance.dispatchEvent(new Event('input'));
       } else if (this.player && !this._usingBinoculars()) this._selectRaidHand(1 - this.player.activeHandSlot);
     }, { passive: false });
@@ -1311,7 +1311,7 @@ class Game {
     const opacity = this._binocularMaskOpacity ?? 0;
     this._binocularMaskOpacity = binocularView ? Math.min(1, opacity + fadeStep) : Math.max(0, opacity - fadeStep);
     if (binocularView && !this._panelOpen()) {
-      const metres = 30 + (this.binocularDistance.valueAsNumber - 1) * 2;
+      const metres = this.binocularDistance.valueAsNumber;
       const distance = metres * TILE;
       if (this._lastBinocularMetres !== metres) {
         this._lastBinocularMetres = metres;
@@ -1320,16 +1320,19 @@ class Game {
       }
       const dx = this.mobile ? this.touchAim.x : this.mouse.sx - INTERNAL_W / 2;
       const dz = this.mobile ? this.touchAim.z : this.mouse.sy - INTERNAL_H / 2;
-      const deadzone = this.mobile ? MOBILE_STICK_DEADZONE : 24;
+      const deadzone = this.mobile ? 0.21 : 24;
+      const magnitude = Math.hypot(dx, dz);
       const playerOnScreen = !this.mobile && this._entityToScreen(this.player.x, this.player.z);
       const nearPlayer = playerOnScreen
         && Math.hypot(this.mouse.sx - playerOnScreen.x, this.mouse.sy - playerOnScreen.y) < 24;
-      if (!nearPlayer && !this.binocularRange.matches(':hover, :active') && Math.hypot(dx, dz) > deadzone) {
+      if (!nearPlayer && !this.binocularRange.matches(':hover, :active') && magnitude > deadzone) {
         this.heldThrowable.angle = Math.atan2(dx, dz);
       }
-      const turn = 1 - Math.exp(-12 * dt);
+      const stickStrength = Math.max(0, Math.min(1, (magnitude - deadzone) / Math.max(0.01, 1 - deadzone)));
+      const sensitivity = this.mobile ? 0.85 * stickStrength : 1;
+      const turn = 1 - Math.exp(-7 * sensitivity * dt);
       const step = this._angleDelta(this.player.angle, this.heldThrowable.angle) * turn;
-      const maxStep = this.mobile ? Infinity : 3.8 * dt;
+      const maxStep = 2.4 * sensitivity * dt;
       this.player.angle += Math.max(-maxStep, Math.min(maxStep, step));
       this._syncPlayerFlip();
       if (this.mobile) this._setAimCursorFromAngle(this.player.angle);
@@ -1587,10 +1590,6 @@ class Game {
     this._muzzleFlashes = [];
     if (raidKit) this.dayNight.startRaid(mode);
     this._interactHighlight = null;
-    this._stealthArcs = new Map();
-    this._stealthArcId = 0;
-    this._stealthSegments = new Map();
-    this._stealthFadingSegments = [];
 
     if (raidMap) {
       for (const chest of this.world.mapChests) {
@@ -3822,7 +3821,7 @@ class Game {
         else drawList.push({ z: prop.z + TILE / 2, sortBias: SORT_WALL_FRONT + 0.05 + prop.plane * 0.01, draw });
         continue;
       }
-      const z = prop.ySort === false ? -Infinity : prop.z + TILE / 2;
+      const z = prop.ySort === false ? -Infinity : prop.z + (prop.stackHalfDepth ?? TILE / 2);
       const doorMat = /\/doors\/mat_/i.test(prop.asset);
       drawList.push({
         z,
@@ -4500,7 +4499,6 @@ class Game {
       if (extracting) this._drawProgressBar(ctx, point.x, barY, this._extractElapsed / EXTRACT_SECONDS, '#85d79c', 34, 3);
     }
 
-    this._drawStealthIndicator(ctx, drawTime);
     this._drawPlayerCooldown(ctx, drawTime);
 
     if (this._interactHighlight && !this.paused && !this._panelOpen()) {
@@ -4564,119 +4562,6 @@ class Game {
       ctx.drawImage(cursor, Math.round((INTERNAL_W - cursor.width) / 2),
         Math.round((INTERNAL_H - cursor.height) / 2));
     }
-  }
-
-  _drawStealthIndicator(ctx, time) {
-    if (!this.player.alive || this.paused || this._panelOpen() || this._isSpawnRevealActive()) return;
-    const player = this.player;
-    const arcs = this._stealthArcs;
-    const nearbyRadius = playerFootstepRadius(true) * 1.8;
-    const footstepRadius = player.isMoving ? playerFootstepRadius(player.isSprinting) : 0;
-    const warningRadius = Math.min(nearbyRadius, footstepRadius * 2);
-    const candidates = [];
-    const nearby = new Set();
-    for (const enemy of this.robots) {
-      if (!enemy.alive || enemy.emerging || enemy.passive) continue;
-      const distance = Math.hypot(enemy.x - player.x, enemy.z - player.z);
-      if (distance >= nearbyRadius) continue;
-      nearby.add(enemy);
-      const trackingPlayer = enemy.combatTarget === player;
-      const aggro = trackingPlayer && enemy.chasing && (enemy.type === 'raider' || enemy.searchPhase === 'chase');
-      let arc = arcs.get(enemy);
-      if (!arc) {
-        arc = { id: ++this._stealthArcId, time, direction: Math.atan2(enemy.z - player.z, enemy.x - player.x),
-          extent: 0.18, opacity: 0, alertAt: null, aggroAt: null };
-        arcs.set(enemy, arc);
-      }
-      const sightRisk = trackingPlayer && enemy.reactionDelay > 0
-        ? Math.min(1, (enemy.spotTimer ?? 0) / enemy.reactionDelay) : 0;
-      const heard = enemy.heardNoise || time - (enemy.lastHeardPlayerTime ?? -Infinity) < 2.4;
-      if (heard || sightRisk > 0 || aggro) arc.alertAt ??= time;
-      else arc.alertAt = null;
-      if (!aggro) arc.aggroAt = null;
-      else if (time - arc.alertAt >= 0.18) arc.aggroAt ??= time;
-      if (arc.aggroAt !== null && time - arc.aggroAt >= 0.52) continue;
-
-      const noiseRisk = footstepRadius > 0
-        ? Math.max(0, Math.min(1, (warningRadius - distance) / (warningRadius - footstepRadius)))
-        : 0;
-      const risk = heard || aggro ? 1 : Math.max(noiseRisk, sightRisk);
-      const ease = 1 - Math.exp(-14 * Math.max(0, Math.min(0.1, time - arc.time)));
-      arc.time = time;
-      const direction = Math.atan2(enemy.z - player.z, enemy.x - player.x);
-      const delta = direction - arc.direction;
-      arc.direction += Math.atan2(Math.sin(delta), Math.cos(delta)) * ease;
-      arc.extent += (0.18 + risk * 0.48 - arc.extent) * ease;
-      arc.opacity += (1 - arc.opacity) * ease;
-      candidates.push({ arc, distance });
-    }
-    for (const enemy of arcs.keys()) if (!nearby.has(enemy)) arcs.delete(enemy);
-    candidates.sort((a, b) => a.distance - b.distance);
-    const point = this._worldToScreen(player.x, player.z);
-    const x = Math.round(point.x);
-    const y = Math.round(point.y - 5);
-    ctx.save();
-    ctx.lineCap = 'butt';
-    const turn = 2 * Math.PI;
-    const intervals = candidates.slice(0, 3).map(({ arc }) => {
-      const start = ((arc.direction - arc.extent) % turn + turn) % turn;
-      const priority = arc.aggroAt !== null ? 2 : Number(arc.alertAt !== null);
-      return { ids: [arc.id], start, end: start + 2 * arc.extent, priority, aggroAt: arc.aggroAt, opacity: arc.opacity };
-    }).sort((a, b) => a.start - b.start);
-    const merge = (a, b, offset = 0) => {
-      a.end = Math.max(a.end, b.end + offset);
-      a.opacity = Math.max(a.opacity, b.opacity);
-      a.ids.push(...b.ids);
-      if (b.priority > a.priority || (b.priority === 2 && b.aggroAt > a.aggroAt)) {
-        a.priority = b.priority;
-        a.aggroAt = b.aggroAt;
-      }
-    };
-    const merged = [];
-    for (const interval of intervals) {
-      const previous = merged.at(-1);
-      if (previous && interval.start <= previous.end) merge(previous, interval);
-      else merged.push(interval);
-    }
-    const last = merged.at(-1);
-    while (merged.length > 1 && merged[0].start + turn <= last.end) {
-      merge(last, merged.shift(), turn);
-    }
-
-    const transitionSeconds = 0.16;
-    const fade = started => {
-      const t = Math.max(0, Math.min(1, (time - started) / transitionSeconds));
-      return t * t * (3 - 2 * t);
-    };
-    const previousSegments = this._stealthSegments;
-    const currentSegments = new Map();
-    for (const segment of merged) {
-      const key = segment.ids.sort((a, b) => a - b).join(',') + ':' + segment.priority;
-      segment.entered = previousSegments.get(key)?.entered ?? time;
-      currentSegments.set(key, segment);
-    }
-    const fading = this._stealthFadingSegments.filter(segment => fade(segment.exited) < 1);
-    for (const [key, segment] of previousSegments) {
-      if (!currentSegments.has(key)) {
-        fading.push({ ...segment, exited: time, strength: fade(segment.entered) });
-      }
-    }
-    this._stealthSegments = currentSegments;
-    this._stealthFadingSegments = fading;
-
-    const drawSegment = ({ start, end, priority, aggroAt, opacity }, strength) => {
-      const aggro = priority === 2;
-      const pulse = aggro ? Math.min(1, (time - aggroAt) / 0.52) : 0;
-      ctx.globalAlpha = 0.65 * strength * opacity * (aggro ? 1 - pulse : 0.94);
-      ctx.beginPath();
-      ctx.arc(x, y, 22, start, end);
-      ctx.lineWidth = aggro ? 1.5 + 0.75 * Math.sin(pulse * Math.PI) : 1.5;
-      ctx.strokeStyle = aggro ? '#e74a3b' : priority === 1 ? '#ffb10b' : '#e5e7db';
-      ctx.stroke();
-    };
-    for (const segment of fading) drawSegment(segment, segment.strength * (1 - fade(segment.exited)));
-    for (const segment of currentSegments.values()) drawSegment(segment, fade(segment.entered));
-    ctx.restore();
   }
 
   _drawPlayerCooldown(ctx, time) {

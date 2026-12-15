@@ -1,3 +1,4 @@
+import { PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from './parkedCar.js';
 import { isTieredItem } from './containers.js';
 import { materialSpritePath } from './materials.js';
 import { canonicalAsset, canonicalGround, BASE_GRASS_ASSET, GRASS_OVERLAY_ASSET, floorTileLayout, drawFloorTile } from './assetPaths.js';
@@ -66,6 +67,7 @@ export function isRaidLootAsset(asset) { return lootByAsset.has(asset); }
 export function mapAssetPath(asset) { return canonicalAsset(asset).split('#')[0]; }
 
 export function mapBrushes(asset) {
+  if (asset === PARKED_CAR_SHEET) return PARKED_CAR_BRUSHES;
   if (/\/doors\/closed_wood\.png$/i.test(asset)) return [asset,asset+'#locked'];
   if (/\/doors\/(?:closed|open)_keycard\.png$/i.test(asset)) return [asset,asset+'#tier1',asset+'#tier2',asset+'#tier3'];
   if (/\/walls\/wall_ew\.png$/i.test(asset)) return [asset + '#west', asset + '#east'];
@@ -114,7 +116,7 @@ export function isMapLayerAsset(layer, asset) {
   if (layer === 'tiles') return /^assets\/(world\/floor|buildings\/floor\/)/i.test(path);
   if (layer === 'roofs') return isRoofAsset(path);
   if (layer === 'loot') return /^assets\/items\//i.test(path);
-  return /^assets\/(?:world\/(?:fol+iage|hatch_closed\.png$)|buildings\/(?:walls|windows|doors|misc|chests|fences|masks|fol+iage)\/)/i.test(path);
+  return path === PARKED_CAR_SHEET || /^assets\/(?:world\/(?:fol+iage|hatch_closed\.png$)|buildings\/(?:walls|windows|doors|misc|chests|fences|masks|fol+iage)\/)/i.test(path);
 }
 
 export function parseRaidMap(data) {
@@ -515,7 +517,9 @@ export class AuthoredRaidWorld extends World {
       return;
     }
     const path = mapAssetPath(asset);
-    const image = images.get(path);
+    const source = images.get(path);
+    const isStack = path === PARKED_CAR_SHEET;
+    const image = isStack ? parkedCarBitmap(source, asset) : source;
     if (!image) return;
     if (path.includes('/chests/')) {
       const variant = 'chest_' + path.split('/').at(-1).slice(0, -4);
@@ -524,7 +528,7 @@ export class AuthoredRaidWorld extends World {
         return;
       }
     }
-    const layout = mapPropLayout(asset, eastEdge);
+    const layout = isStack ? parkedCarLayout(asset, image) : mapPropLayout(asset, eastEdge);
     const corner = mapCornerLayout(asset);
     const door = doorMatch(path);
     const tree = /fol+iage.*tree/i.test(path);
@@ -533,6 +537,7 @@ export class AuthoredRaidWorld extends World {
     const collision = entry.collision ?? (tree || !(/fol+iage/i.test(path) && !/rock/i.test(path)
       || /\/doors\//i.test(path) && !door));
     const prop = { ...position, image, asset, layout, tree, wall, plane: entry.plane, collision, ySort: mapPropYSort(entry) };
+    if (isStack) prop.stackHalfDepth = parkedCarDepth(asset) * TILE / 32;
     this.mapProps.push(prop);
     const span = CHUNK_TILES * TILE;
     const key = this._chunkKey(Math.floor(prop.x / span), Math.floor(prop.z / span));
@@ -571,9 +576,9 @@ export class AuthoredRaidWorld extends World {
     const obstacle = {
       kind: 'aabb',
       x: position.x + (vertical ? (layout.x + 2 - 8) * TILE / 16 : 0),
-      z: position.z + (horizontal ? (fence ? TILE * 0.4375 : TILE * 0.25) : vertical ? -TILE / 8 : wall ? 0 : TILE / 2 - image.height * pixel / 4),
+      z: position.z + (isStack ? 0 : horizontal ? (fence ? TILE * 0.4375 : TILE * 0.25) : vertical ? -TILE / 8 : wall ? 0 : TILE / 2 - image.height * pixel / 4),
       halfW: vertical ? TILE / 8 : wall ? TILE / 2 : image.width * pixel / 2,
-      halfH: horizontal ? (fence ? TILE / 16 : TILE / 4) : vertical ? TILE * 5 / 8 : wall ? TILE / 2 : image.height * pixel / 4,
+      halfH: isStack ? prop.stackHalfDepth : horizontal ? (fence ? TILE / 16 : TILE / 4) : vertical ? TILE * 5 / 8 : wall ? TILE / 2 : image.height * pixel / 4,
       blocksBullets: !window&&!fence, blocksVision: !window&&!fence,
     };
     if (window && collision) {

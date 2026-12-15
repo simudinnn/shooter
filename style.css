@@ -5112,8 +5112,9 @@ body.mobile-ui #overlay #raid-base :is(.raid-base-top button, .raid-stash-tools 
   zoom: calc(var(--desktop-ui-scale, 1) * 1.15);
 }
 :is(#raid-base, #inventory) .raid-quantity-dialog .raid-recycle-preview img:not(.inv-pixel-text-img) {
-  width: clamp(42px, 12vw, 64px);
-  height: clamp(42px, 12vw, 64px);
+  --preview-sprite-size: clamp(42px, 12vw, 64px);
+  width: var(--preview-sprite-size);
+  height: var(--preview-sprite-size);
   flex-shrink: 0;
 }
 #raid-base #raid-base-upgrade #raid-upgrade-preview {
@@ -6322,8 +6323,10 @@ body.mobile-ui #raid-deploy-dialog footer .raid-time-picker .inv-pixel-text-img 
 }
 body.mobile-ui #raid-deploy-dialog #raid-deploy-confirm { flex: 0 0 auto; }
 
+.item-tooltip-preview,
 :is(#raid-base, #inventory) .raid-quantity-dialog[data-action="repair"] .raid-recycle-preview img:not(.inv-pixel-text-img) {
-  filter: drop-shadow(2px 3px 0 #0009);
+  --sprite-pixel: calc(var(--preview-sprite-size) / 16);
+  filter: drop-shadow(var(--sprite-pixel) var(--sprite-pixel) 0 #0004);
 }
 #raid-base #raid-challenges progress,
 #raid-pause-challenges progress {
@@ -6442,3 +6445,20 @@ body.mobile-ui #binocular-range .inv-context-slider-thumb {
   width: 26px;
   height: 26px;
 }
+
+.item-tooltip-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.item-tooltip-heading > .inv-context-title { min-width: 0; }
+.item-tooltip-preview {
+  --preview-sprite-size: 64px;
+  width: var(--preview-sprite-size);
+  height: var(--preview-sprite-size);
+  flex: 0 0 var(--preview-sprite-size);
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.item-tooltip-preview[hidden] { display: none; }
+body.mobile-ui .item-tooltip-preview { --preview-sprite-size: 48px; }

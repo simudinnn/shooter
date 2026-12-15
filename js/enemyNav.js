@@ -1107,7 +1107,6 @@ export const playerFootstepRadius = sprinting => sprinting ? 13 : 3.5;
 export function hearPlayerNoise(robot, player, radius, time = 0) {
   if (!robot.alive || robot.emerging || robot.passive || robot.chasing || robot.aggroByHit) return;
   if (Math.hypot(robot.x - player.x, robot.z - player.z) > radius) return;
-  robot.lastHeardPlayerTime = time;
   if (robot.type === 'raider') {
     robot.heardPlayerAt = { x: player.x, z: player.z, until: time + 4 };
     return;

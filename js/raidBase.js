@@ -13,7 +13,7 @@ import economy from './economy-data.js';
 import { Player, WEAPONS, splitOversizedStacks } from './player.js';
 import { capturePlayerState, parseProfileBackup, readSave } from './saveGame.js';
 import { getItemDescription, getItemDisplayName, getItemIconSrc, itemTextRarity, ITEM_TEXT_COLORS } from './loot.js';
-import { INV_LOCK_SRC } from './inventory.js';
+import { INV_LOCK_SRC, positionTouchItemTooltip } from './inventory.js';
 import { equipmentSlotFor, itemDurability, MAX_DURABILITY } from './equipment.js';
 import { createPixelTextImg, setElementPixelText, setElementWrappedPixelText, PIXEL_TEXT_SCALE, PIXEL_TEXT_SCALE_SM } from './pixelText.js';
 import { applyRecycleYields, canCraftRecipe, canRecycleItem, craftRecipe, getCraftableRecipes, getRecycleYields, recycleBatchSize } from './crafting.js';
@@ -2007,7 +2007,18 @@ export class RaidBase {
     buttons.append(...actions.map((action) => this.button(...action)));
 
     this.hideItemName();
-    this.selection.replaceChildren(title, description);
+    const heading = document.createElement('div');
+    heading.className = 'item-tooltip-heading';
+    const iconSrc = getItemIconSrc(item);
+    if (iconSrc) {
+      const preview = document.createElement('img');
+      preview.className = 'item-tooltip-preview';
+      preview.alt = '';
+      preview.src = iconSrc;
+      heading.append(preview);
+    }
+    heading.append(title);
+    this.selection.replaceChildren(heading, description);
     if (buttons.childElementCount) this.selection.append(buttons);
     this.selection.classList.remove('hidden');
     this.selectionAnchor = anchor;
@@ -2048,8 +2059,14 @@ export class RaidBase {
     selection.style.top = '0px';
     const box = selection.getBoundingClientRect();
     const preferredX = rect.right + box.width + 5 <= rightEdge ? rect.right + 5 : rect.left - box.width - 5;
-    const x = Math.max(leftEdge, Math.min(preferredX, rightEdge - box.width));
-    const y = Math.max(topEdge, Math.min(rect.top + (touch ? 16 : 0), bottomEdge - box.height));
+    let x = Math.max(leftEdge, Math.min(preferredX, rightEdge - box.width));
+    let y = Math.max(topEdge, Math.min(rect.top, bottomEdge - box.height));
+    if (touch) {
+      const placement = positionTouchItemTooltip(rect, box, leftEdge, topEdge, rightEdge, bottomEdge);
+      x = placement.x;
+      y = placement.y;
+      if (placement.maxHeight !== undefined) selection.style.maxHeight = placement.maxHeight / zoom + 'px';
+    }
     selection.style.left = (x - box.left) / zoom + 'px';
     selection.style.top = (y - box.top) / zoom + 'px';
   }
