@@ -3,7 +3,7 @@ import { customItems } from './customContent.js';
 export const BASIC_MATERIAL_KEYS = ['battery'];
 export const REMOVED_MATERIAL_KEYS = ["plastic","metal_scrap","fabric","cloth","glass_bottle","adhesive","chemicals","metal_sheet","rope","nails","plank","spring","tape","wires","matches"];
 export const MATERIAL_STACK_MAX = 16;
-const SINGLE_STACK_MATERIALS = new Set(['electrical_trans', 'military_comp', 'radar', 'gas_bottle', 'key', 'keycard', 'generator']);
+const SINGLE_STACK_MATERIALS = new Set(['electrical_trans', 'military_comp', 'radar', 'binoculars', 'gas_bottle', 'key', 'keycard', 'generator']);
 export function materialStackMax(item) {
   const key = item?.key;
   if (key === 'cash') return Number.MAX_SAFE_INTEGER;
@@ -24,6 +24,7 @@ export const MATERIAL_KEYS = [
   "gas_bottle",
   "generator",
   "radar",
+  "binoculars",
   "blueprint",
   "blueprint_old",
   "fuel",
@@ -46,7 +47,7 @@ export const MATERIAL_KEYS = [
 ];
 
 const DISPLAY_NAMES = {
-  mine:'Mine',keycard:'Keycard',key:'Key',laptop:'Laptop',phone:'Phone',barbed_wire:'Barbed Wire',gas_bottle:'Gas Bottle',generator:'Generator',radar:'Pack Radar',
+  mine:'Mine',keycard:'Keycard',key:'Key',laptop:'Laptop',phone:'Phone',barbed_wire:'Barbed Wire',gas_bottle:'Gas Bottle',generator:'Generator',radar:'Pack Radar',binoculars:'Binoculars',
   equipment_pack: 'Equipment Pack',
   military_pack: 'Military Pack',
   archive_pack: 'Archive Pack',
@@ -92,7 +93,7 @@ const DISPLAY_NAMES = {
 
 export function materialSpritePath(key) {
   if (key === 'mine' || SPECIAL_AMMO_BOXES[key]) return 'assets/items/weapons/' + key + '.png';
-  if (['barbed_wire','gas_bottle','generator','radar'].includes(key)) return 'assets/items/tools/'+key+'.png';
+  if (['barbed_wire','binoculars','gas_bottle','generator','radar'].includes(key)) return 'assets/items/tools/'+key+'.png';
   if (key === 'cash') return 'assets/items/misc/cash.png';
   if (key.endsWith('_box')) return 'assets/items/weapons/' + key + '.png';
   return customItems[key]?.icon ?? `assets/items/materials/${key}.png`;

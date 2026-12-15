@@ -1,3 +1,50 @@
+// Temporary cues reuse the bundled samples. Each entry can be replaced independently.
+const ACTION_CUES = {
+  reload: ['casingEject', 0.48, 0.76],
+  reloadDone: ['weaponSwitch', 0.34, 1.24],
+  dryFire: ['weaponSwitch', 0.25, 1.7],
+  pickup: ['ui_click1', 0.55, 1.22],
+  inventoryMove: ['ui_click1', 0.42, 0.90],
+  inventoryPlace: ['ui_button1', 0.42, 0.95],
+  inventoryEquip: ['weaponSwitch', 0.38, 1.17],
+  inventoryOpen: ['ui_button1', 0.33, 1.14],
+  inventoryClose: ['ui_click1', 0.34, 0.8],
+  chestSearch: ['footstep', 0.37, 0.70],
+  chestOpen: ['doorOpen', 0.45, 1.36],
+  corpseLoot: ['footstep', 0.4, 0.84],
+  healStart: ['footstep', 0.30, 1.55],
+  healDone: ['ui_buy', 0.28, 1.35],
+  armorEquip: ['weaponSwitch', 0.50, 0.83],
+  adrenaline: ['ui_buy', 0.32, 1.65],
+  containerOpen: ['casingEject', 0.46, 1.14],
+  packOpen: ['ui_buy', 0.52, 1.1],
+  repair: ['weaponSwitch', 0.49, 0.95],
+  sell: ['ui_buy', 0.52, 1.26],
+  reward: ['ui_buy', 0.55, 1.45],
+  study: ['ui_buy', 0.42, 1.56],
+  upgrade: ['ui_deploy', 0.42, 1.18],
+  error: ['ui_click1', 0.4, 0.57],
+  vaultStart: ['melee', 0.34, 1.27],
+  vaultLand: ['footstep', 0.47, 0.76],
+  throw: ['melee', 0.36, 1.38],
+  throwLand: ['footstep', 0.47, 0.73, 45],
+  ignite: ['explosion', 0.26, 1.65, 50],
+  trapPlace: ['doorClose', 0.37, 1.50, 35],
+  unlock: ['casingEject', 0.5, 1.55],
+  hatchCall: ['ui_button1', 0.55, 0.76],
+  hatchOpen: ['doorOpen', 0.55, 0.66, 75],
+  extractStart: ['ui_click1', 0.48, 1.44],
+  win: ['ui_deploy', 0.66, 1.30],
+  zombieAlert: ['playerHurt', 0.32, 0.53, 38],
+  zombieAggro: ['playerHurt', 0.48, 0.65, 44],
+  zombieHurt: ['playerHurt', 0.53, 0.72, 44],
+  enemyDeath: ['footstep', 0.44, 0.61, 43],
+  trapHit: ['casingEject', 0.45, 0.75, 35],
+  infection: ['playerHurt', 0.36, 0.79],
+  pause: ['ui_button1', 0.38, 0.71],
+  resume: ['ui_button1', 0.38, 1.25],
+};
+
 export class SoundManager {
   constructor() {
     this.ctx = null;
@@ -44,6 +91,7 @@ export class SoundManager {
 
   playUi(name) {
     if (this.muted || this.volume <= 0) return;
+    if (ACTION_CUES[name]) return this.cue(name);
     const audio = this.uiSounds.get(name);
     if (!audio) return;
     this.resume();
@@ -149,8 +197,15 @@ export class SoundManager {
     }
   }
 
+  cue(name, offset = null) {
+    const cue = ACTION_CUES[name];
+    if (!cue || this.muted || this.volume <= 0) return;
+    const [sample, gain, pitch, range = 45] = cue;
+    return this.play(this.buffers[name]?.length ? name : sample, gain * this._effectVolume(offset, range), pitch, offset);
+  }
+
   play(name, volume = 1, playbackRate = 1, offset = null) {
-    if (!this.enabled || !this.ctx || volume <= 0) return;
+    if (!this.enabled || this.muted || !this.ctx || volume <= 0) return;
 
     const variants = this.buffers[name];
     if (!variants || variants.length === 0) return;
@@ -215,7 +270,7 @@ export class SoundManager {
 
 
   reload() {
-    this.play('reload', 0.75);
+    this.cue('reload');
   }
 
   weaponSwitch() {
@@ -239,11 +294,11 @@ export class SoundManager {
   }
 
   pickup() {
-    this.play('pickup', 0.75);
+    this.cue('pickup');
   }
 
   chestOpen(offset = null) {
-    this.play('chestOpen', 0.75, 1, offset);
+    this.cue('chestOpen', offset);
   }
 
   doorToggle(opening, offset = null, volume = 1) {
@@ -251,15 +306,15 @@ export class SoundManager {
   }
 
   inventoryMove() {
-    this.play('inventoryMove', 0.55);
+    this.cue('inventoryMove');
   }
 
   inventoryPlace() {
-    this.play('inventoryPlace', 0.6);
+    this.cue('inventoryPlace');
   }
 
   inventoryEquip() {
-    this.play('inventoryEquip', 0.65);
+    this.cue('inventoryEquip');
   }
 
   footstep(sprinting = false) {
@@ -342,7 +397,7 @@ export class SoundManager {
   }
 
   win() {
-    this.play('win', 0.85);
+    this.cue('win');
   }
 
   lose() {

@@ -1427,6 +1427,7 @@ export class Player {
     if (!ticks) return;
     this.infectionTick -= ticks;
     this.health = Math.max(0, this.health - ticks * 5);
+    this.onDamage?.();
     this.alive = this.health > 0;
   }
 
@@ -1721,6 +1722,7 @@ export class Player {
   takeDamage(amount, time, opts = {}) {
     if (!this.alive) return false;
     if (!opts.perBullet && time < this.invulnTimer) return false;
+    if (amount > 0) this.onDamage?.();
     const armorAbsorbed = Math.min(this.armor, amount);
     this.armor -= armorAbsorbed;
     let remaining = amount - armorAbsorbed;

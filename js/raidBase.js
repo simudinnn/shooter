@@ -3,6 +3,8 @@ import { showPackRewards } from './packRewards.js';
 import { blueprintOnlyWeapon, resolveBlueprint, DISPLAY_ONLY_GUNS, BLUEPRINT_SUPPLIES, blueprintUnlockId } from './blueprints.js';
 import { bindTouchSelection } from './touchSelection.js';
 import { REMOVED_MATERIAL_KEYS } from './materials.js';
+import { PLACEABLE_TOOLS } from './tools.js';
+import { isAccessItem } from './doorAccess.js';
 import { moveStacks } from './batchInventory.js';
 import { isContainer, isPack, isTieredItem, packTier, openContainer } from './containers.js';
 import { cashTotal, changeCash, migrateCash } from './cash.js';
@@ -57,6 +59,43 @@ function catalogCategory(item) {
   if (item.key === 'mine' || item.key === 'barbed_wire') return 3;
   if(item.kind==='material'&&(item.key.endsWith('_box') || SPECIAL_AMMO_BOXES[item.key]))return 4;
   return CATALOG_CATEGORIES.findIndex(([, kinds]) => kinds.includes(item.kind));
+}
+
+const STASH_SORT_MODES = [['cash', 'Value'], ['type', 'Type'], ['rarity', 'Rarity']];
+
+function stashSortLabel(mode) {
+  const match = STASH_SORT_MODES.find(([key]) => key === mode);
+  return match ? 'Sort: ' + match[1] : 'Sort stash';
+}
+
+const STASH_TOOL_KEYS = new Set(['binoculars', 'radar', 'generator', 'repair_kit', 'sewing_kit', 'upgrade_kit']);
+
+function stashTypeRank(item) {
+  if (isPack(item)) return 0;
+  if (isAccessItem(item)) return 1;
+  if (item.kind === 'material' && STASH_TOOL_KEYS.has(item.key)) return 2;
+  if (item.kind === 'throwable' || (item.kind === 'material' && PLACEABLE_TOOLS.includes(item.key))) return 3;
+  if (item.kind === 'bandage' || item.kind === 'consumable') return 4;
+  if (item.kind === 'melee') return 5;
+  if (item.kind === 'weapon') return 6;
+  if (item.kind === 'ammo') return 7;
+  if (isContainer(item)) return 8;
+  if (item.kind === 'equipment') return 9;
+  return 10;
+}
+
+function compareStashType(a, b) {
+  const rank = stashTypeRank(a) - stashTypeRank(b);
+  if (rank) return rank;
+  if (a.kind === 'ammo' && b.kind === 'ammo') {
+    const aType = a.ammoType ?? 'pistol';
+    const bType = b.ammoType ?? 'pistol';
+    return ammoFamily(aType).localeCompare(ammoFamily(bType)) || aType.localeCompare(bType);
+  }
+  if (isTieredItem(a) && isTieredItem(b)) {
+    return a.key.localeCompare(b.key) || packTier(a) - packTier(b);
+  }
+  return getItemDisplayName({ ...a, amount: 1 }).localeCompare(getItemDisplayName({ ...b, amount: 1 }));
 }
 
 const roundSellPrice = value => Math.max(1, Math.round(value / 5) * 5);
@@ -179,6 +218,7 @@ const SHOP = [...economy.shop, { item: { kind: 'material', key: 'mine', amount: 
   };
 });
 
+SHOP.push({ item: { kind: 'material', key: 'binoculars', amount: 1 }, price: 340, shopTier: 2 });
 for (const ammo of Object.values(SPECIAL_AMMO_BOXES)) {
   SHOP.push({ item: { kind: 'material', key: ammo.box, amount: 1 }, price: ammo.price, shopTier: 3, blueprintOnly: true, requiresTier: true });
 }
@@ -448,30 +488,35 @@ export class RaidBase {
         next.cash -= upgrade.cash;
         next.baseUpgrades = { ...next.baseUpgrades, [upgradeStation]: tier + 1 };
       });
-      if (success) upgradeDialog.close();
+      if (success) {
+        this.playUi('upgrade');
+        upgradeDialog.close();
+      }
     });
     const sort = root.querySelector('#raid-stash-sort');
     this.pixelLabel(sort, 'Sort stash');
-    const sortModes = [['cash', 'Value'], ['type', 'Type'], ['amount', 'Quantity'], ['rarity', 'Rarity']];
     const rarityRank = { common: 0, uncommon: 1, rare: 2 };
-    let sortIndex = -1;
     sort.addEventListener('click', () => {
-      const nextIndex = (sortIndex + 1) % sortModes.length;
-      const [mode, label] = sortModes[nextIndex];
+      const sortIndex = STASH_SORT_MODES.findIndex(([key]) => key === this.profile.stashSort);
+      const nextIndex = (sortIndex + 1) % STASH_SORT_MODES.length;
+      const [mode] = STASH_SORT_MODES[nextIndex];
       const next = structuredClone(this.profile);
       const grid = this.root.querySelector('#raid-stash');
       const entries = next.stash.flatMap((item, index) => item ? [{ item, slot: grid.children[index] }] : []);
       const amount = (item) => item.amount ?? 1;
       const value = (item) => amount(item) * getSellPrice(item);
       entries.sort(({item: a}, {item: b}) => {
+        const cashOrder = Number(b.kind === 'material' && b.key === 'cash')
+          - Number(a.kind === 'material' && a.key === 'cash');
+        if (cashOrder) return cashOrder;
         if (mode === 'cash') return value(b) - value(a);
-        if (mode === 'amount') return amount(b) - amount(a);
         if (mode === 'rarity') {
           const rarityOrder = rarityRank[itemTextRarity(b)] - rarityRank[itemTextRarity(a)];
           if (rarityOrder) return rarityOrder;
         }
-        return a.kind.localeCompare(b.kind) || getItemDisplayName(a).localeCompare(getItemDisplayName(b));
+        return compareStashType(a, b);
       });
+      next.stashSort = mode;
       next.stash = entries.map(({item}) => {
         delete item.storageCell;
         return item;
@@ -498,9 +543,7 @@ export class RaidBase {
         this.slotPositions.get(slot).index = entries.length + index;
       });
       this.renderStash({ stashOnly: true });
-      sortIndex = nextIndex;
-      sort.dataset.label = mode === 'cash' ? 'Sort:Value' : 'Sort: ' + label;
-      this.pixelLabel(sort, sort.dataset.label);
+      this.pixelLabel(sort, stashSortLabel(mode));
     });
     const reset = root.querySelector('#raid-reset-dialog');
     root.querySelector('#raid-reset-open').addEventListener('click', () => {
@@ -860,7 +903,10 @@ export class RaidBase {
     this.statusAnimation.onfinish = () => this.pixelLabel(notice, '');
   }
 
-  transact(change, reportError = (message) => this.setStatus(message), update = false) {
+  transact(change, reportError = (message) => {
+    this.playUi('error');
+    this.setStatus(message);
+  }, update = false) {
     this.refreshChallenges();
     const next = structuredClone(this.profile);
     const player = new Player();
@@ -911,7 +957,7 @@ export class RaidBase {
     this.hideItemName();
     this.pixelLabel(this.root.querySelector('#raid-transfer-all'), 'Transfer all');
     const sort = this.root.querySelector('#raid-stash-sort');
-    this.pixelLabel(sort, sort.dataset.label || 'Sort stash');
+    this.pixelLabel(sort, stashSortLabel(this.profile.stashSort));
     const profile = this.profile;
     for (const button of this.root.querySelectorAll('[data-base-upgrade]')) {
       const station = button.dataset.baseUpgrade;
@@ -1001,6 +1047,7 @@ export class RaidBase {
             received.push('+' + (challenge.item.amount ?? 1) + ' ' + name);
           }
           if (challenge.cash) received.push('+' + challenge.cash.toLocaleString() + ' Cash');
+          this.playUi('reward');
           this.setStatus(received.join('  /  '), true);
         });
         claim.classList.add('ui-action-red');
@@ -1433,7 +1480,10 @@ export class RaidBase {
       next.stash = next.stash.map(entry => resolveBlueprint(entry, next.shopBlueprints));
       player.itemSlots = player.itemSlots.map(entry => resolveBlueprint(entry, next.shopBlueprints));
     });
-    if (studied) this.setStatus(getItemDisplayName(unlocked) + ' unlocked in the shop.');
+    if (studied) {
+      this.playUi('study');
+      this.setStatus(getItemDisplayName(unlocked) + ' unlocked in the shop.');
+    }
   }
 
   openStoredContainer(source,index) {
@@ -1446,10 +1496,14 @@ export class RaidBase {
         const storage=stashInventory(next,player);
         if(!(rewards = openContainer(storage,index)))return 'Not enough room to open this container.';
         next.stash=storage.itemSlots;
-      } else if(!(rewards = openContainer(player,index)))return 'Not enough room to open this container.';
+      } else {
+        rewards = openContainer(player, index, overflow => storeInStash(next, player, overflow));
+        if (!rewards) return 'Not enough room in your loadout or stash.';
+      }
       if(isPack(source==='stash'?this.profile.stash[index]:this.profile.kit.itemSlots[index]))next.packsOpened=(next.packsOpened??0)+1;
     });} finally {this._keepSelection=false;}
     if(!opened)return;
+    this.playUi(isPack(pack) ? 'packOpen' : 'containerOpen');
     if (isPack(pack)) {
       this.closeSelection();
       showPackRewards(this.deployDialog.open ? this.deployDialog : this.root, pack, rewards);
@@ -1684,7 +1738,9 @@ export class RaidBase {
       if (committed) {
         dialog.dataset.committed = 'true';
         dialog.close();
+        if (action === 'Repair') this.playUi('repair');
         if (action === 'Sell' && !raid) {
+          this.playUi('sell');
           const cash = batchItems
             ? batchItems.reduce((total, entry) => total + getSellPrice(entry) * (entry.amount ?? 1), 0)
             : getSellPrice(item) * slider.valueAsNumber;

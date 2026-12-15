@@ -4202,6 +4202,7 @@ input[type="range"]::-moz-range-thumb {background:#a82a23 url('assets/ui/red_but
 #raid-deploy::after,#raid-deploy-confirm::after {display:block !important;opacity:0;}
 #raid-deploy:not(:disabled):hover::after,#raid-deploy-confirm:not(:disabled):hover::after {opacity:1;}
 .raid-shop-price,.raid-base-balance,.raid-sale-total > div {display:flex;align-items:center;gap:7px;}
+.raid-shop-offer > .raid-shop-price {gap:2px;}
 
 /* Grid tracks must reserve the outline gutters inside both inventory grids. */
 #raid-base .raid-loadout-layout {
@@ -4279,6 +4280,7 @@ body.mobile-ui #raid-base .raid-catalog-active #raid-shop {grid-template-columns
 body.mobile-ui #raid-base #raid-shop .raid-shop-offer {width:100%;min-width:0;gap:4px;}
 body.mobile-ui #raid-base #raid-shop .raid-base-slot {width:100%;max-width:none;min-width:0;}
 body.mobile-ui #raid-base .raid-shop-price {gap:3px;white-space:nowrap;}
+body.mobile-ui #raid-base .raid-shop-offer > .raid-shop-price {gap:1px;}
 body.mobile-ui #raid-base .raid-shop-price > img {width:22px;height:22px;flex:0 0 22px;}
 body.mobile-ui #raid-base .raid-shop-price > span {display:flex;align-items:center;}
 body.mobile-ui #raid-base .raid-shop-price .inv-pixel-text-img {height:14px;width:auto;max-width:none;max-height:none;}
@@ -6319,3 +6321,124 @@ body.mobile-ui #raid-deploy-dialog footer .raid-time-picker .inv-pixel-text-img 
   height: clamp(16px, 3.8vw, 22px);
 }
 body.mobile-ui #raid-deploy-dialog #raid-deploy-confirm { flex: 0 0 auto; }
+
+:is(#raid-base, #inventory) .raid-quantity-dialog[data-action="repair"] .raid-recycle-preview img:not(.inv-pixel-text-img) {
+  filter: drop-shadow(2px 3px 0 #0009);
+}
+#raid-base #raid-challenges progress,
+#raid-pause-challenges progress {
+  background: #080b08;
+}
+:is(#raid-challenges, #raid-pause-challenges) progress::-webkit-progress-bar {
+  background: #080b08;
+}
+body.game-active:not(.mobile-ui) .inv-raid-context .inv-context-actions > button > .inv-pixel-text-img {
+  scale: 1.65;
+}
+
+body:not(.mobile-ui) #raid-base .raid-base-workspace > .raid-base-overview:not(.hidden) {
+  display: grid;
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+  height: 100%;
+  min-height: 0;
+  align-items: stretch;
+  align-content: stretch;
+}
+body:not(.mobile-ui) #raid-base .raid-base-overview > .raid-base-section {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+  min-height: 0;
+  overflow-y: auto;
+  padding: clamp(8px, 1.25dvh, 18px);
+}
+body:not(.mobile-ui) #raid-base .raid-base-overview > .raid-base-mission {
+  grid-area: 1 / 2;
+  min-width: 0;
+  align-self: stretch;
+  justify-content: center;
+}
+body:not(.mobile-ui) #raid-base .raid-base-mission > p:first-child,
+body:not(.mobile-ui) #raid-base .raid-base-mission::before,
+body:not(.mobile-ui) #raid-base .raid-base-mission::after {
+  display: none;
+}
+body:not(.mobile-ui) #raid-base #raid-challenges {
+  flex: 0 0 auto;
+  align-content: start;
+  grid-auto-rows: auto;
+  gap: clamp(4px, .75dvh, 10px);
+}
+body:not(.mobile-ui) #raid-base #raid-challenges article {
+  grid-template: auto auto auto minmax(clamp(32px, 4dvh, 40px), auto) / minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: start;
+  gap: clamp(3px, .45dvh, 7px) 8px;
+  padding: clamp(5px, .8dvh, 12px);
+}
+body:not(.mobile-ui) #raid-base #raid-challenges article > :is(h3, p, .raid-challenge-progress) {
+  grid-column: 1 / -1;
+}
+body:not(.mobile-ui) #raid-base #raid-challenges article > .raid-challenge-rewards {
+  grid-column: 1;
+  grid-row: 4;
+  padding-top: 2px;
+}
+body:not(.mobile-ui) #overlay #raid-base #raid-challenges article > button.ui-slice-button {
+  grid-area: 4 / 2;
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: clamp(28px, 4dvh, 40px);
+  margin: 0;
+  padding: 3px 11px;
+  --ui-btn-border: 4px;
+}
+body:not(.mobile-ui) #overlay #raid-base #raid-challenges article > button > .inv-pixel-text-img {
+  height: clamp(14px, 1.85dvh, 23px);
+  width: auto;
+  zoom: 1 !important;
+}
+
+/* Match the desktop button artwork scale without changing the stash toolbar box. */
+body:not(.mobile-ui) #overlay #raid-base .raid-stash-tools :is(#raid-transfer-all, #raid-stash-sort, [data-base-upgrade]).ui-slice-button {
+  --stash-toolbar-art-border: 10px;
+  border-image-width: var(--stash-toolbar-art-border);
+}
+body:not(.mobile-ui) #overlay #raid-base .raid-stash-tools :is(#raid-transfer-all, #raid-stash-sort, [data-base-upgrade]).ui-slice-button::after {
+  border-image-width: var(--stash-toolbar-art-border);
+}
+
+#binocular-range:not([hidden]) {
+  position: absolute;
+  left: 50%;
+  bottom: max(152px, calc(env(safe-area-inset-bottom) + 132px));
+  transform: translateX(-50%);
+  width: min(350px, 42vw);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+  touch-action: none;
+}
+body.mobile-ui #binocular-range:not([hidden]) {
+  bottom: max(38px, calc(env(safe-area-inset-bottom) + 26px));
+  width: min(320px, 40vw);
+}
+#binocular-range .inv-context-slider-track { width: 100%; }
+#binocular-metres {
+  min-width: 4ch;
+  white-space: nowrap;
+  color: #e0e6dc;
+  pointer-events: none;
+}
+body.mobile-ui #binocular-range .inv-context-slider-track { min-height: 44px; }
+body.mobile-ui #binocular-range .inv-context-slider-track::before,
+body.mobile-ui #binocular-range .inv-context-slider-track::after { height: 18px; }
+body.mobile-ui #binocular-range .inv-context-slider-thumb {
+  left: clamp(13px, var(--slider-progress), calc(100% - 13px));
+  width: 26px;
+  height: 26px;
+}

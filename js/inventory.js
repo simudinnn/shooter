@@ -3,7 +3,7 @@ import { bindTouchSelection } from './touchSelection.js';
 import { isAccessItem } from './doorAccess.js';
 import { drawOutlinedCanvasText } from './pixelText.js';
 import { moveStacks } from './batchInventory.js';
-import { PLACEABLE_TOOLS } from './tools.js';
+import { PLACEABLE_TOOLS, isBinoculars } from './tools.js';
 import { isContainer, isPack, openContainer } from './containers.js';
 import { itemWidth, itemSize, canEquipHand, styleItemSlot, storageLayout, applyStorageLayout } from './itemFootprint.js';
 import { normalizeThrowableItem, mergeThrowableStacks } from './throwables.js';
@@ -258,6 +258,7 @@ export class InventoryUI {
       if (!this.pendingChest || this.pendingChest.player !== this.game.player) {
         const duration = 0.9;
         this.pendingChest = { chest, player: this.game.player, duration, remaining: duration };
+        this.game.audio.cue('chestSearch', this.game._soundOffset(chest, chest.z));
       }
       return;
     }
@@ -273,7 +274,7 @@ export class InventoryUI {
       if (!chest.opened && stats) stats.chestsSearched = (stats.chestsSearched ?? 0) + 1;
       chest.opened = true;
       this.game.audio?.chestOpen(this.game._soundOffset(chest, chest.z));
-    }
+    } else this.game.audio.cue('corpseLoot', this.game._soundOffset(chest, chest.z));
     this._setChestLayout(true);
     this._openUi();
   }
@@ -303,6 +304,7 @@ export class InventoryUI {
   }
 
   _openUi() {
+    if (!this.chestMode) this.game.audio.cue('inventoryOpen');
     this.open = true;
     this.animating = true;
     this.selectedSlot = null;
@@ -344,6 +346,7 @@ export class InventoryUI {
 
   close() {
     if (!this.open || this.animating) return;
+    this.game.audio.cue('inventoryClose');
     this.open = false;
     this._quickTap = null;
     this._cancelDrag();
@@ -938,10 +941,15 @@ export class InventoryUI {
         if(container==='chest'){
           storage=Object.create(player);storage.itemSlots=this.chest.slots;storage.storageCapacity=this.chest.slots.length;storage.storageColumns=storage.storageCapacity===5?5:4;storage.isItemSlotUnlocked=i=>i>=0&&i<storage.storageCapacity;
         }
-        const rewards = openContainer(storage, index);
-        if(!rewards)this.game.items?.setPickupMsg('Not enough room to open this container.');
+        const ground = container === 'item' ? this.game.groundDrops : null;
+        const rewards = openContainer(storage, index, ground && (overflow => {
+          for (const reward of overflow) ground.dropAt(player.x, player.z, reward, player, { preserve: true });
+          this.game.items?.setPickupMsg('Extra rewards dropped nearby.');
+          return true;
+        }));
+        if (!rewards) this.game.items?.setPickupMsg('Not enough room to open this container.');
         if(container==='chest')this.chest.slots=storage.itemSlots;
-        this.game.audio?.inventoryPlace();
+        this.game.audio.cue(rewards ? (isPack(item) ? 'packOpen' : 'containerOpen') : 'error');
         this._renderAfterContextAction();
         if (rewards && isPack(item)) {
           this._hideContextMenu();
@@ -1045,7 +1053,7 @@ export class InventoryUI {
         (count) => this._tryRecycleItem(index, container, count));
     }
 
-    if ((isAccessItem(item) || normalizeConsumableItem(item) || normalizeThrowableItem(item) || (item.kind==='material'&&PLACEABLE_TOOLS.includes(item.key))) && container === 'item') {
+    if ((isBinoculars(item) || isAccessItem(item) || normalizeConsumableItem(item) || normalizeThrowableItem(item) || (item.kind==='material'&&PLACEABLE_TOOLS.includes(item.key))) && container === 'item') {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'inv-context-btn';
@@ -1324,7 +1332,7 @@ export class InventoryUI {
     return player.itemSlots.findIndex((item, index) => {
       if (!item || !player.isItemSlotUnlocked(index)) return false;
       if (normalizeConsumableItem(item)) return true;
-      return Boolean(isAccessItem(item) || normalizeThrowableItem(item)
+      return Boolean(isBinoculars(item) || isAccessItem(item) || normalizeThrowableItem(item)
         || (item.kind === 'material' && PLACEABLE_TOOLS.includes(item.key)));
     });
   }
@@ -1336,8 +1344,9 @@ export class InventoryUI {
 
   _useConsumable(player, index, ready = false) {
     const item = player.itemSlots[index];
-    if (isAccessItem(item) || normalizeThrowableItem(item) || (item?.kind==='material'&&PLACEABLE_TOOLS.includes(item.key))) {
-      this.game.heldThrowable = { index, key: item.key };
+    if (isBinoculars(item) || isAccessItem(item) || normalizeThrowableItem(item) || (item?.kind==='material'&&PLACEABLE_TOOLS.includes(item.key))) {
+      if (isBinoculars(item)) this.game._raiseBinoculars(index);
+      else this.game.heldThrowable = { index, key: item.key };
       this.close();
       return true;
     }
@@ -1353,6 +1362,7 @@ export class InventoryUI {
       }
       const duration = normalized.key === 'medkit' ? 1.8 : 1;
       this.pendingHeal = { player, index, item, key: normalized.key, duration, remaining: duration };
+      this.game.audio.cue('healStart');
       const time = performance.now() / 1000;
       player.cancelReload(time);
       player.melee.chargeStartedAt = null;
@@ -1378,7 +1388,7 @@ export class InventoryUI {
     if (left <= 0) player.itemSlots[index] = null;
     else player.itemSlots[index] = { kind: 'consumable', key: normalized.key, amount: left };
     this.game.items.setPickupMsg(heal ? `+${heal} HP` : normalized.key === 'armor_plate' ? 'Armor equipped' : 'Adrenaline active');
-    this.game.audio.pickup();
+    this.game.audio.cue(normalized.key === 'armor_plate' ? 'armorEquip' : normalized.key === 'vaccine' ? 'adrenaline' : 'healDone');
     return true;
   }
 

@@ -1,7 +1,7 @@
 import { resolveBlueprint } from './blueprints.js';
 import { doorAccessError, isAccessItem } from './doorAccess.js';
 import { loadStructures, generateStructureMap } from './structures.js';
-import { PLACEABLE_TOOLS, nearestPackChest, segmentDistance } from './tools.js';
+import { PLACEABLE_TOOLS, isBinoculars, nearestPackChest, segmentDistance } from './tools.js';
 import { cashTotal, changeCash } from './cash.js';
 import { normalizeThrowableItem } from './throwables.js';
 import { RaidBase, raidLevel, challengeProgress, newRaidProfile, deployProfile, extractProfile, loseRaidProfile, normalizeRaidProfile, EXTRACT_RADIUS, EXTRACT_SECONDS } from './raidBase.js';
@@ -149,6 +149,10 @@ class Game {
       playUi: (name) => this.audio.playUi(name),
       setSound: (enabled, volume) => this.audio.setEnabled(enabled, volume),
     });
+    this.binocularRange = document.getElementById('binocular-range');
+    this.binocularDistance = document.getElementById('binocular-distance');
+    this.binocularMetres = document.getElementById('binocular-metres');
+    this.raidBase.styleSlider(this.binocularDistance);
     this._loadGameAssets().catch((error) => {
       console.error('Game startup failed:', error);
       this._hideLoadingScreen();
@@ -361,7 +365,8 @@ class Game {
   }
 
   _syncGameCursor() {
-    if (!this.running || this.paused || this._panelOpen() || this._isSpawnRevealActive()) {
+    if (!this.running || this.paused || this._panelOpen() || this._isSpawnRevealActive()
+      || this._usingBinoculars() || this._binocularMaskOpacity > 0) {
       this._hideGameCursor();
       return;
     }
@@ -565,9 +570,10 @@ class Game {
   _togglePause() {
     if(!this.running||!this.player?.alive)return;
     if(this.el.confirmDialog&&!this.el.confirmDialog.classList.contains('hidden'))return;
-    if(this.paused){this.inventoryUI?.forceClose();this._hidePauseMenu();return;}
+    if(this.paused){this.inventoryUI?.forceClose();this._hidePauseMenu();this.audio.cue('resume');return;}
     if(this._panelOpen())return;
     this._showPauseMenu();
+    this.audio.cue('pause');
   }
 
   _writeRaidProfile(profile) {
@@ -708,6 +714,7 @@ class Game {
       || Math.hypot(hatch.x - this.player.x, hatch.z - this.player.z) > EXTRACT_RADIUS) return false;
     hatch.state = 'calling';
     hatch.remaining = 10;
+    this.audio.cue('hatchCall');
     return true;
   }
 
@@ -730,6 +737,7 @@ class Game {
         hatch.remaining = Math.max(0, hatch.remaining - dt);
         if (hatch.remaining === 0) {
           hatch.state = 'open';
+          this.audio.cue('hatchOpen', this._soundOffset(hatch, hatch.z));
           for (let puff = 0; puff < 5; puff++) {
             this.particles.push(...createRobotSmoke(hatch.x, hatch.z, .5));
           }
@@ -744,6 +752,7 @@ class Game {
     this.nearestHatch = nearest;
     const nearby = distance <= EXTRACT_RADIUS;
     if (nearby && nearest.state === 'open') {
+      if (this._extractElapsed === 0) this.audio.cue('extractStart');
       this._extractElapsed += dt;
       if (this._extractElapsed >= EXTRACT_SECONDS) {
         this._finishRaid(true);
@@ -760,6 +769,7 @@ class Game {
     this._clearKeyboardInput();
     const { raidCheckpoint: _checkpoint, ...previous } = this.raidProfile;
     const carried = capturePlayerState(this.player);
+    if (extracted) this.audio.win();
     const next = extracted ? extractProfile(previous, this.player, this.kills, this.world.nightRaid) : loseRaidProfile(previous);
     const saved = this._writeRaidProfile(next);
     this.raidProfile = next;
@@ -927,7 +937,8 @@ class Game {
         if (this._confirmNo) this._confirmNo();
         return;
       }
-      if (this.running) this._togglePause();
+      if (this.running && this._usingBinoculars()) this._lowerBinoculars();
+      else if (this.running) this._togglePause();
       return;
     }
     if (!e.repeat) this.keys[e.code] = true;
@@ -983,7 +994,7 @@ class Game {
 
   _bindEvents() {
     document.addEventListener('click', (event) => {
-      if (!event.target.closest?.('#overlay, #inventory, #hud button, #mb-pause')) return;
+      if (!event.target.closest?.('#overlay, #inventory, .inv-raid-context, #hud button, #mb-pause')) return;
       const control = event.target.closest?.('button, [role="button"], .inv-slot-sprite, input, select, label');
       if (control?.matches(':disabled, [aria-disabled="true"]')) {
         event.preventDefault();
@@ -1034,7 +1045,7 @@ class Game {
     });
 
     this.canvas.addEventListener('pointerdown', e => {
-      if (this.mobile && this.heldThrowable && this.running && !this.paused && !this._panelOpen())
+      if (this.mobile && this.heldThrowable && !this._usingBinoculars() && this.running && !this.paused && !this._panelOpen())
         this._worldTap = { id:e.pointerId, x:e.clientX, y:e.clientY, time:performance.now() };
     });
     this.canvas.addEventListener('pointercancel', () => { this._worldTap = null; });
@@ -1046,6 +1057,12 @@ class Game {
     });
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.mobile) return;
+      if ((e.button === 0 || e.button === 2) && this.running && !this.paused && !this._panelOpen()
+        && this._usingBinoculars()) {
+        e.preventDefault();
+        this._lowerBinoculars();
+        return;
+      }
       if (e.button === 0) {
         this.canvas.focus();
       this.audio.resume();
@@ -1075,7 +1092,10 @@ class Game {
     this.canvas.addEventListener('wheel', (e) => {
       if (!this.running || this.paused || this._panelOpen()) return;
       e.preventDefault();
-      if (this.player) this._selectRaidHand(1 - this.player.activeHandSlot);
+      if (this._usingBinoculars() && e.deltaY !== 0) {
+        this.binocularDistance.valueAsNumber -= Math.sign(e.deltaY);
+        this.binocularDistance.dispatchEvent(new Event('input'));
+      } else if (this.player && !this._usingBinoculars()) this._selectRaidHand(1 - this.player.activeHandSlot);
     }, { passive: false });
 
     this._bindMobileControls();
@@ -1151,6 +1171,10 @@ class Game {
     );
 
     bindHold('mb-fire', () => {
+      if (this._usingBinoculars()) {
+        this._lowerBinoculars();
+        return;
+      }
       if (this.heldThrowable) return;
       this.audio.resume();
       this.mouseDown = true;
@@ -1282,6 +1306,48 @@ class Game {
     previous.x = this.player.x;
     previous.z = this.player.z;
     const decay = 1 - Math.exp(-CAM_FOLLOW_SMOOTH * dt);
+    const binocularView = this._usingBinoculars();
+    const fadeStep = Math.max(0, dt) / 0.22;
+    const opacity = this._binocularMaskOpacity ?? 0;
+    this._binocularMaskOpacity = binocularView ? Math.min(1, opacity + fadeStep) : Math.max(0, opacity - fadeStep);
+    if (binocularView && !this._panelOpen()) {
+      const metres = 30 + (this.binocularDistance.valueAsNumber - 1) * 2;
+      const distance = metres * TILE;
+      if (this._lastBinocularMetres !== metres) {
+        this._lastBinocularMetres = metres;
+        this._setPixelText(this.binocularMetres, metres + ' m', PIXEL_TEXT_SCALE_SM);
+        this.binocularDistance.setAttribute('aria-valuetext', metres + ' metres');
+      }
+      const dx = this.mobile ? this.touchAim.x : this.mouse.sx - INTERNAL_W / 2;
+      const dz = this.mobile ? this.touchAim.z : this.mouse.sy - INTERNAL_H / 2;
+      const deadzone = this.mobile ? MOBILE_STICK_DEADZONE : 24;
+      const playerOnScreen = !this.mobile && this._entityToScreen(this.player.x, this.player.z);
+      const nearPlayer = playerOnScreen
+        && Math.hypot(this.mouse.sx - playerOnScreen.x, this.mouse.sy - playerOnScreen.y) < 24;
+      if (!nearPlayer && !this.binocularRange.matches(':hover, :active') && Math.hypot(dx, dz) > deadzone) {
+        this.heldThrowable.angle = Math.atan2(dx, dz);
+      }
+      const turn = 1 - Math.exp(-12 * dt);
+      const step = this._angleDelta(this.player.angle, this.heldThrowable.angle) * turn;
+      const maxStep = this.mobile ? Infinity : 3.8 * dt;
+      this.player.angle += Math.max(-maxStep, Math.min(maxStep, step));
+      this._syncPlayerFlip();
+      if (this.mobile) this._setAimCursorFromAngle(this.player.angle);
+      const angle = this.player.angle;
+      this.camOffset.x += (Math.sin(angle) * distance - this.camOffset.x) * decay;
+      this.camOffset.z += (Math.cos(angle) * distance - this.camOffset.z) * decay;
+      return;
+    }
+    if (this._binocularReturn) {
+      const returning = this._binocularReturn;
+      returning.progress = Math.min(1, returning.progress + dt / 0.36);
+      const t = returning.progress;
+      const remaining = 1 - t * t * (3 - 2 * t);
+      this.camOffset.x = returning.x * remaining;
+      this.camOffset.z = returning.z * remaining;
+      if (t === 1) this._binocularReturn = null;
+      return;
+    }
     if (this.mobile || this._panelOpen()) {
       this.camOffset.x += (0 - this.camOffset.x) * decay;
       this.camOffset.z += (0 - this.camOffset.z) * decay;
@@ -1507,6 +1573,8 @@ class Game {
     preloadPixelTextAtlas();
     this.particles = [];
     this.heldThrowable = null;
+    this._binocularMaskOpacity = 0;
+    this._binocularReturn = null;
     this.thrownItems = [];
     this.placedTools = [];
     this._pendingVault = null;
@@ -1551,6 +1619,7 @@ class Game {
       this.player.x = spawn.x;
       this.player.z = spawn.z;
     }
+    this.player.onDamage = () => this._lowerBinoculars();
     this.player.shopBlueprints = this.world.shopBlueprints;
     this.player.raidLevel = this.raidProfile ? raidLevel(this.raidProfile) : 1;
     this.world.prewarmGround(this.player.x, this.player.z, 4);
@@ -1678,6 +1747,7 @@ class Game {
   _update(dt, time) {
     if (this.paused) return;
     this._spillLockedInventory();
+    if (this.heldThrowable?.key === 'binoculars' && !this._usingBinoculars()) this._lowerBinoculars();
 
     if (this._isSpawnRevealActive()) {
       this._updateSpawnReveal(dt);
@@ -1717,7 +1787,7 @@ class Game {
       const stickMag = Math.hypot(this.touchMove.x, this.touchMove.z);
       const usingStick = stickMag > MOBILE_STICK_DEADZONE;
 
-      const heavyTool = healing || this.heldThrowable?.key === 'gas_bottle' || this.heldThrowable?.key === 'barbed_wire';
+      const heavyTool = healing || this._usingBinoculars() || this.heldThrowable?.key === 'gas_bottle' || this.heldThrowable?.key === 'barbed_wire';
       const sprintInput = !heavyTool && this._isShiftHeld();
       const wantsMove = moveX !== 0 || moveZ !== 0;
       const playerPrevX = this.player.x;
@@ -1825,7 +1895,7 @@ class Game {
 
       this._updateCameraFollow(dt);
       if (!this._isSpawnRevealActive()) {
-        this._syncAim(dt);
+        if (!this._usingBinoculars()) this._syncAim(dt);
       }
 
       if (!this._isSpawnRevealActive() && !healing) {
@@ -1854,6 +1924,8 @@ class Game {
           this._fireGun(time);
         } else if (this.player.wantsAutoReload(time)) {
           this._tryStartReload(time);
+        } else if (fireEdge && this.player.weapon?.ammo === 0 && !this.player.weapon.reloading) {
+          this.audio.cue('dryFire');
         }
       }
       }
@@ -1875,6 +1947,7 @@ class Game {
     this.player.updateInfection(dt);
     this._updateTreeFades(dt);
     const reloadResult = this.player.updateReload(time);
+    if (reloadResult?.finished || reloadResult?.shellLoaded) this.audio.cue('reloadDone');
     if (reloadResult?.ejectCasings > 0) {
       const cfg = WEAPONS[this.player.weaponKey];
       this._emitCasings(reloadResult.ejectCasings, cfg?.casingColor || 'yellow');
@@ -1954,6 +2027,7 @@ class Game {
         if (this.player.takeDamage(r.meleeDamage, time)) {
           if (r.type === 'spitter' && this.player.infectionRemaining <= 0 && Math.random() < 0.35) {
             this.player.infect(5 + Math.floor(Math.random() * 6));
+            this.audio.cue('infection');
           }
           this.player.applyMeleeKnockback(r.x, r.z, 2.2 + r.meleeDamage * 0.04);
           this.audio.playerHurt(this._soundOffset(this.player));
@@ -1994,6 +2068,15 @@ class Game {
         }
       }
 
+      if (isZombieType(robot.type) && !robot.emerging) {
+        const awareness = robot.searchPhase === 'chase' ? 'zombieAggro'
+          : robot.chasing ? 'zombieAlert' : null;
+        if (awareness && awareness !== robot._audioAwareness
+          && Math.hypot(robot.x - this.player.x, robot.z - this.player.z) < 44) {
+          this.audio.cue(awareness, this._soundOffset(robot));
+        }
+        robot._audioAwareness = awareness;
+      }
       robot.renderMoving = moved();
       if (robot.alive && robot.renderMoving && !robot.emerging
         && !(robot.jump?.active || robot.jump?.charging)
@@ -2111,6 +2194,7 @@ class Game {
   }
 
   _selectRaidHand(index) {
+    this._lowerBinoculars();
     this.heldThrowable = null;
     this._aimAssistTarget = null;
     const player = this.player;
@@ -2140,7 +2224,7 @@ class Game {
     }
     this.placedTools.push(tool);
     if(key==='barbed_wire'||key==='mine')this.player.raidStats.trapsPlaced=(this.player.raidStats.trapsPlaced??0)+1;
-    this.audio?.inventoryPlace();
+    this.audio.cue('trapPlace', this._soundOffset(tool, tool.z));
   }
 
   _startExplosionShake(source, time, strength = 7) {
@@ -2197,6 +2281,7 @@ class Game {
           if(!this.world.checkCollision(x,nz,actor.radius??0.4)){actor.x=x;actor.z+=nz-z;}
           if(time>=(wire.cooldowns.get(actor)??0)){
             wire.cooldowns.set(actor,time+0.4);
+            this.audio.cue('trapHit', this._soundOffset(wire, wire.z));
             wire.health -= 4;
             wire.done = wire.health <= 0;
             if(actor===this.player)this._damagePlayerFromThrowable(wire,TILE,7,time,()=>false);
@@ -2236,7 +2321,31 @@ class Game {
     if(!door.permanentOpen)this.heldThrowable={index,key};
   }
 
+  _raiseBinoculars(index) {
+    this._binocularReturn = null;
+    this.heldThrowable = { key: 'binoculars', index, angle: this.player.angle };
+    this.player.cancelReload(performance.now() / 1000);
+    this.mouseDown = false;
+    this.audio.inventoryEquip();
+  }
+
+  _lowerBinoculars() {
+    if (this.heldThrowable?.key !== 'binoculars') return;
+    this._binocularReturn = { ...this.camOffset, progress: 0 };
+    this.heldThrowable = null;
+    this.mouseDown = false;
+    this.prevMouseDown = false;
+    this.binocularRange.hidden = true;
+  }
+
+  _usingBinoculars() {
+    const held = this.heldThrowable;
+    return held?.key === 'binoculars' && this.player?.isItemSlotUnlocked(held.index)
+      && isBinoculars(this.player.itemSlots[held.index]);
+  }
+
   _throwHeldItem() {
+    if (this.heldThrowable?.key === 'binoculars') return;
     const { index, key } = this.heldThrowable;
     this.heldThrowable = null;
     if(['key','keycard'].includes(key)){this._useAccessItem(index,key);return;}
@@ -2251,6 +2360,7 @@ class Game {
     const distance = Math.hypot(dx, dz);
     const scale = Math.min(1, TILE * 5 / Math.max(distance, 0.001));
     this.player.itemSlots[index] = item.amount > 1 ? { ...item, amount: item.amount - 1 } : null;
+    this.audio.cue('throw');
     this.thrownItems.push({ key, x, z, vx: dx * scale / 0.55, vz: dz * scale / 0.55, age: 0, flight: 0.55, lift: 0, tick: 0 });
   }
 
@@ -2287,7 +2397,10 @@ class Game {
           item.z = nz;
         }
         item.lift = Math.sin(Math.PI * item.flight / 0.55) * 18;
-        if (item.key === 'molotov' && item.flight <= 0) this._startExplosionShake(item, time, 2.5);
+        if (item.flight <= 0) {
+          this.audio.cue(item.key === 'grenade' ? 'throwLand' : 'ignite', this._soundOffset(item, item.z));
+          if (item.key === 'molotov') this._startExplosionShake(item, time, 2.5);
+        }
       }
       if (item.key === 'grenade' && item.age >= 3) {
         this._startExplosionShake(item, time);
@@ -2418,7 +2531,8 @@ class Game {
     const isRaider = robot.type === 'raider';
     const soundOffset = this._soundOffset(robot);
     if (isRaider || isZombieType(robot.type)) {
-      this.audio.playerHurt(soundOffset);
+      if (isRaider) this.audio.playerHurt(soundOffset);
+      else this.audio.cue('zombieHurt', soundOffset);
       this.particles.push(...createBloodSplatter(robot.x, robot.z, fromX, fromZ, damage));
     } else {
       this.audio.hitEnemy(soundOffset);
@@ -2426,6 +2540,7 @@ class Game {
     }
     if (bullet) bullet.active = false;
     if (!robot.alive) {
+      if (isRaider || isZombieType(robot.type)) this.audio.cue('enemyDeath', soundOffset);
       if (isRaider) {
         if (playerCredit) {
           this.raiderKills++;
@@ -2438,7 +2553,8 @@ class Game {
         const weapon = WEAPONS[robot.weaponKey];
         const night = this.world.nightRaid;
         const loot = [
-          ...robot.loot.filter(item=>item&&Math.random()<(night ? 0.72 : 0.45)),
+          ...robot.loot.filter(item => item && item.key !== 'key' && item.key !== 'keycard'
+            && Math.random() < (night ? 0.72 : 0.45)),
           ...(Math.random() < (night ? 0.23 : 0.13) ? [{
             kind: weapon ? 'weapon' : 'melee', key: robot.weaponKey, durability: 45 + Math.floor(Math.random() * 31),
             ...(weapon && { ammo: robot.ammo }),
@@ -2446,16 +2562,13 @@ class Game {
           ...(robot.bandages>0&&Math.random()<0.28?[{kind:'consumable',key:'bandage',amount:1}]:[]),
           ...(weapon&&Math.random()<0.35?[{kind:'ammo',ammoType:getWeaponAmmoType(robot.weaponKey),amount:Math.min(12,robot.ammo??0)}].filter(item=>item.amount>0):[]),
         ];
-        if (night && Math.random() < 0.35) {
-          loot.push(Math.random() < 0.55
-            ? { kind: 'material', key: 'military_pack', tier: 2, amount: 1 }
-            : { kind: 'material', key: 'keycard', tier: 2, amount: 1 });
+        if (night && Math.random() < 0.35 * 0.55) {
+          loot.push({ kind: 'material', key: 'military_pack', tier: 2, amount: 1 });
         }
         const suppliesRoll = Math.random();
-        if (suppliesRoll < 0.12) loot.push({ kind: 'material', key: 'key', amount: 1 });
-        else if (suppliesRoll < 0.24) loot.push({ kind: 'consumable', key: 'armor_plate', amount: 1 });
-        else if (suppliesRoll < 0.38) loot.push({ kind: 'throwable', key: 'molotov', amount: 1 });
-        else if (suppliesRoll < 0.7) loot.push({ kind: 'material', key: 'cash', amount: 12 + Math.floor(Math.random() * 29) });
+        if (suppliesRoll >= 0.12 && suppliesRoll < 0.24) loot.push({ kind: 'consumable', key: 'armor_plate', amount: 1 });
+        else if (suppliesRoll >= 0.24 && suppliesRoll < 0.38) loot.push({ kind: 'throwable', key: 'molotov', amount: 1 });
+        else if (suppliesRoll >= 0.38 && suppliesRoll < 0.7) loot.push({ kind: 'material', key: 'cash', amount: 12 + Math.floor(Math.random() * 29) });
         for (const item of loot) this.groundDrops.dropAt(robot.x, robot.z, item, null, { preserve: true });
         const index = this.robots.indexOf(robot);
         if (index >= 0) this.robots.splice(index, 1);
@@ -2659,6 +2772,7 @@ class Game {
     const { side } = landing;
     const duration = 0.7;
     this._pendingVault = { window, side, duration, remaining: duration };
+    this.audio.cue('vaultStart');
     this.mouseDown = false;
     return true;
   }
@@ -2678,6 +2792,7 @@ class Game {
     if (!landing || landing.side !== vault.side) return;
     this.player.x = landing.x;
     this.player.z = landing.z;
+    this.audio.cue('vaultLand');
     this._toolPositions.delete(this.player);
   }
 
@@ -2713,10 +2828,12 @@ class Game {
     if(building.permanentOpen)return false;
     const accessError=doorAccessError(building,this.player);
     if(accessError){this.items.setPickupMsg(accessError,{error:true,duration:2});return true;}
+    const wasLocked = building.lockType && !building.unlocked;
     const occupants = [this.player, ...this.robots.filter((robot) => robot.alive)];
     const toggled = this.world.raidMap
       ? this.world.toggleMapDoor(building, occupants, this.player)
       : this.buildings.toggleDoor(building, this.player, occupants);
+    if (toggled && wasLocked && building.unlocked) this.audio.cue('unlock');
     if (toggled && this.world.raidMap) this.audio.doorToggle(building.doorOpen, this._soundOffset(building));
     if (!toggled) {
       this.items.setPickupMsg('Clear the doorway first', { error: true, duration: 1.6 });
@@ -2868,10 +2985,14 @@ class Game {
   }
 
   _tryStartReload(time, ammoType) {
-    if (this.player.isMeleeActive() || this._pendingVault || this.inventoryUI.pendingHeal?.player === this.player) return;
+    if (this._usingBinoculars() || this.player.isMeleeActive() || this._pendingVault || this.inventoryUI.pendingHeal?.player === this.player) return;
     const result = this.player.startReload(time, ammoType);
     if (!result) return;
-    if (result.error) { this.items.setPickupMsg(result.error, { error: true }); return; }
+    if (result.error) {
+      this.audio.cue('error');
+      this.items.setPickupMsg(result.error, { error: true });
+      return;
+    }
     if (result.cancelled) return;
     this.audio.reload();
     if (result.casingReload) {
@@ -2978,6 +3099,7 @@ class Game {
     const melee = this.player.getActiveMelee();
     if (!melee) return;
     this.player.melee.hitApplied = true;
+    this.audio.melee();
     const chargeMultiplier = this.player.isUnarmed() ? 1 : 0.1 + 1.4 * this.player.melee.swingCharge;
     const dmg = melee.damage * chargeMultiplier * this.player.getDamageMult(time);
     const range = melee.range + this.player.radius;
@@ -3000,7 +3122,6 @@ class Game {
       while (diff < -Math.PI) diff += Math.PI * 2;
       if (Math.abs(diff) > halfArc) continue;
       if (this._damageRobot(robot, dmg, this.player.x, this.player.z)) {
-        if (!hitAny) this.audio.melee(this._soundOffset(robot));
         hitAny = true;
       }
     }
@@ -3016,7 +3137,7 @@ class Game {
         if (this.world.segmentBlocked(this.player.x, z, wire.x, wire.z, 0.16, false, null, { solidTrace: true })) continue;
         wire.health -= dmg;
         wire.done = wire.health <= 0;
-        if (!hitAny) this.audio.melee(this._soundOffset(wire, wire.z));
+        if (!hitAny) this.audio.cue('trapHit', this._soundOffset(wire, wire.z));
         hitAny = true;
       }
       if (hitAny) this.player.wearActiveHand(3);
@@ -4039,7 +4160,7 @@ class Game {
       if (healKey || this.heldThrowable || isAccessItem(accessItem)) {
         const point = this._entityToScreen(this.player.x, this.player.z);
         const key = healKey ?? this.heldThrowable?.key ?? accessItem.key;
-        const sprite = `small_${key}`;
+        const sprite = key === 'binoculars' ? key : `small_${key}`;
         this.sprites.drawGroundItem(target, sprite, point.x + (playerFlip ? -12 : 12),
           point.y + playerBounce + 8, 15, 0, null, 0, playerFlip);
       } else {
@@ -4294,6 +4415,7 @@ class Game {
         fire.y = y;
       }
     }
+    const showBinocularMask = this._binocularMaskOpacity > 0 && !this._panelOpen() && !this.paused;
     if (lamp) applyNightOverlay(ctx, INTERNAL_W, INTERNAL_H, nightFactor, lamp, flashes, fires);
     if (flashes.length) {
       ctx.save();
@@ -4360,6 +4482,14 @@ class Game {
       ctx.fillRect(0, 0, INTERNAL_W, INTERNAL_H);
     }
 
+    if (showBinocularMask) {
+      const opacity = this._binocularMaskOpacity;
+      ctx.save();
+      ctx.globalAlpha = opacity * opacity * (3 - 2 * opacity);
+      this._drawBinocularMask(ctx);
+      ctx.restore();
+    }
+
     for (const hatch of this.hatches ?? []) {
       const extracting = hatch === this.nearestHatch && this._extractElapsed > 0;
       if ((!extracting && hatch.state !== 'calling') || !inView(hatch.x, hatch.z, EXTRACT_RADIUS)) continue;
@@ -4401,6 +4531,39 @@ class Game {
     }
 
     this._syncGameCursor();
+  }
+
+  _drawBinocularMask(ctx) {
+    const radius = Math.min(this._visibleHalfHeight * 0.79, this._visibleHalfWidth * 0.57);
+    if (radius <= 0) return;
+    if (this._binocularMask?.radius !== radius) {
+      const canvas = document.createElement('canvas');
+      canvas.width = INTERNAL_W;
+      canvas.height = INTERNAL_H;
+      const mask = canvas.getContext('2d');
+      const pixels = mask.createImageData(INTERNAL_W, INTERNAL_H);
+      const offset = radius * 0.62;
+      const feather = Math.max(3, radius * 0.07);
+      for (let y = 0; y < INTERNAL_H; y++) {
+        const dy = y + 0.5 - INTERNAL_H / 2;
+        for (let x = 0; x < INTERNAL_W; x++) {
+          const dx = Math.abs(x + 0.5 - INTERNAL_W / 2) - offset;
+          const distance = Math.hypot(dx, dy) - radius;
+          const edge = Math.max(0, Math.min(1, (distance + feather) / (2 * feather)));
+          const index = (y * INTERNAL_W + x) * 4;
+          pixels.data[index + 3] = Math.round(255 * edge * edge * (3 - 2 * edge));
+        }
+      }
+      mask.putImageData(pixels, 0, 0);
+      this._binocularMask = { radius, canvas };
+    }
+    ctx.drawImage(this._binocularMask.canvas, 0, 0);
+    const cursor = this.sprites.images.cursor_melee;
+    if (cursor) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(cursor, Math.round((INTERNAL_W - cursor.width) / 2),
+        Math.round((INTERNAL_H - cursor.height) / 2));
+    }
   }
 
   _drawStealthIndicator(ctx, time) {
@@ -4599,6 +4762,7 @@ class Game {
       || this._isSpawnRevealActive() || this._pendingVault
       || this.inventoryUI.pendingHeal || this.inventoryUI.pendingChest) return;
     if (this.heldThrowable) {
+      this._lowerBinoculars();
       this.heldThrowable = null;
       this._syncQuickBar();
       return;
@@ -4612,6 +4776,7 @@ class Game {
     const held = this.heldThrowable;
     const heldItem = held && p.itemSlots[held.index];
     const holdingQuickItem = Boolean(heldItem && heldItem.key === held.key);
+    this.binocularRange.hidden = !this._usingBinoculars() || this.paused || this._panelOpen();
     const quickItem = holdingQuickItem ? heldItem : p.itemSlots[this.inventoryUI.findQuickUseSlot()];
     if (!this.mobile) {
       this._setQuickSlotIcon('desktop-hand-0', p.getHandSlotItem(0), '');

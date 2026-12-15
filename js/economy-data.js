@@ -646,6 +646,7 @@ export default {
       "generator": 120,
       "matches": 4,
       "radar": 144,
+      "binoculars": 200,
       "nails": 3,
       "book": 15
     },

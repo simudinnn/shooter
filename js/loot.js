@@ -60,8 +60,8 @@ const RARITY_WEIGHT = {
 
 const VALUABLE_LOOT_MULTIPLIERS = {
   book: 1.35,
-  key: 5,
-  keycard: 3,
+  key: 2.5,
+  keycard: 1.5,
   phone: 3.4,
   jewlery: 6,
   laptop: 8,
@@ -90,6 +90,7 @@ const LOOT_ENTRIES = [
   { key: 'gas_bottle', rarity: 'uncommon', min: 1, max: 1 },
   { key: 'generator', rarity: 'rare', min: 1, max: 1 },
   { key: 'radar', rarity: 'rare', min: 1, max: 1 },
+  { key: 'binoculars', rarity: 'rare', min: 1, max: 1 },
   { key: 'jewlery', rarity: 'rare', min: 1, max: 1 },
   {
     "key": "blueprint",
@@ -348,8 +349,13 @@ export function rollChestLoot(variant = 'chest_wood', night = false) {
     slots[i] = rollChestLootSlot(night);
   }
   if (variant==='chest_crate') {
-    const valuables = ['electrical_comp', 'phone', 'electrical_trans', 'fuel', 'laptop', 'keycard'];
-    const valuable=()=>({kind:'material',key:(Math.random() < 0.08 ? 'industrial_pack' : valuables[Math.floor(Math.random() * valuables.length)]),amount:1});
+    const valuables = ['electrical_comp', 'phone', 'electrical_trans', 'fuel', 'laptop'];
+    const valuable = () => {
+      const roll = Math.random();
+      const key = roll < 0.08 ? 'industrial_pack'
+        : roll < 0.15 ? 'keycard' : valuables[Math.floor(Math.random() * valuables.length)];
+      return { kind: 'material', key, amount: 1 };
+    };
     slots[0]=Math.random()<0.06?resolveBlueprint({kind:'material',key:'blueprint',amount:1}):valuable();slots[1]=rollChestBandageItem();slots[2]=Math.random()<0.5?rollChestAmmoItem():valuable();
   }
   if (['chest_military','chest_millitary'].includes(variant)) {
@@ -368,13 +374,15 @@ export function rollChestLoot(variant = 'chest_wood', night = false) {
     if (Math.random() < (night ? 0.38 : 0.22)) {
       slots[2] = { kind: 'material', key: 'military_pack', tier: rollPackTier(), amount: 1 };
     }
-    slots[3]=Math.random()<0.5?{kind:'consumable',key:'medkit',amount:1}:{kind:'material',key:Math.random()<0.3?'keycard':'electrical_comp',amount:1};
+    slots[3]=Math.random()<0.5?{kind:'consumable',key:'medkit',amount:1}:{kind:'material',key:Math.random()<0.15?'keycard':'electrical_comp',amount:1};
   }
   if (night && Math.random() < 0.32) {
     const index = slots.findIndex(slot => !slot);
     if (index >= 0) {
-      const keys = ['laptop', 'jewlery', 'electrical_trans', 'keycard'];
-      const key = Math.random() < 0.08 ? 'industrial_pack' : keys[Math.floor(Math.random() * keys.length)];
+      const keys = ['laptop', 'jewlery', 'electrical_trans'];
+      const roll = Math.random();
+      const key = roll < 0.08 ? 'industrial_pack'
+        : roll < 0.19 ? 'keycard' : keys[Math.floor(Math.random() * keys.length)];
       slots[index] = { kind: 'material', key, amount: 1,
         ...(['industrial_pack', 'keycard'].includes(key) ? { tier: 2 } : {}) };
     }
@@ -464,7 +472,7 @@ export function getItemDescription(item) {
     return getThrowableDescription(normalized.key);
   }
   if (item.kind === 'material') {
-    const tools={mine:'Place on clear ground. Explodes when stepped on after arming.',barbed_wire:'Place on the ground. Slows and damages anyone crossing it. Wears out with use or can be destroyed with melee hits.',gas_bottle:'Place on the ground. Explodes when shot.',radar:'Carry to detect packs inside chests within 30 metres.',generator:'Portable generator. Its purpose is not assigned yet.',keycard:'Access card for tier '+packTier(item)+' security doors.',key:'Key for wooden doors.',laptop:'Valuable electronics to sell to the trader.',phone:'Valuable electronics to sell to the trader.'};
+    const tools={mine:'Place on clear ground. Explodes when stepped on after arming.',barbed_wire:'Place on the ground. Slows and damages anyone crossing it. Wears out with use or can be destroyed with melee hits.',gas_bottle:'Place on the ground. Explodes when shot.',radar:'Carry to detect packs inside chests within 30 metres.',binoculars:'Optics for scouting distant areas.',generator:'Portable generator. Its purpose is not assigned yet.',keycard:'Access card for tier '+packTier(item)+' security doors.',key:'Key for wooden doors.',laptop:'Valuable electronics to sell to the trader.',phone:'Valuable electronics to sell to the trader.'};
     if(tools[item.key])return tools[item.key];
     if (isPack(item)) return 'Contains random loot.';
     const specialAmmo = SPECIAL_AMMO_BOXES[item.key];
@@ -552,7 +560,7 @@ export function chestSpriteName(variant) {
 
 const DISPLAY_RARE_ITEMS = new Set([
   'fire_axe', 'metal_bat', 'machete', 'grenade', 'mine', 'vaccine',
-  'radar', 'generator', 'key', 'electrical_trans', 'upgrade_kit',
+  'radar', 'binoculars', 'generator', 'key', 'electrical_trans', 'upgrade_kit',
 ]);
 const DISPLAY_UNCOMMON_ITEMS = new Set([
   'knife', 'crowbar', 'nailed_bat', 'axe', 'shovel', 'molotov', 'flare',

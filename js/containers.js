@@ -84,11 +84,21 @@ export function containerLoot(item) {
   }
   return rewards.map(reward => resolveBlueprint(reward));
 }
-export function openContainer(player,index){
- const item=player.itemSlots[index];if(!isContainer(item))return false;
- const previous=structuredClone(player.itemSlots),loot=containerLoot(item).map(reward => resolveBlueprint(reward, player.shopBlueprints));
- player.itemSlots[index]=(item.amount??1)>1?{...item,amount:item.amount-1}:null;
- for(const reward of loot){const result=player.tryStoreItem(reward);if(!result.ok||result.remainder){player.itemSlots=previous;return false;}}
- if(isPack(item)&&player.raidStats)player.raidStats.packsOpened=(player.raidStats.packsOpened??0)+1;
- return loot;
+export function openContainer(player, index, storePackOverflow = null) {
+  const item = player.itemSlots[index];
+  if (!isContainer(item)) return false;
+  const previous = structuredClone(player.itemSlots);
+  const loot = containerLoot(item).map(reward => resolveBlueprint(reward, player.shopBlueprints));
+  player.itemSlots[index] = (item.amount ?? 1) > 1 ? { ...item, amount: item.amount - 1 } : null;
+  const overflow = [];
+  for (const reward of loot) {
+    const { ok, remainder } = player.tryStoreItem(reward);
+    if (!ok || remainder) overflow.push(remainder ?? reward);
+  }
+  if (overflow.length && (!isPack(item) || !storePackOverflow?.(overflow))) {
+    player.itemSlots = previous;
+    return false;
+  }
+  if (isPack(item) && player.raidStats) player.raidStats.packsOpened = (player.raidStats.packsOpened ?? 0) + 1;
+  return loot;
 }
