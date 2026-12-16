@@ -390,6 +390,7 @@ export class InventoryUI {
   forceClose() {
     this._quickTap = null;
     if (this.quantityDialog?.open) this.quantityDialog.close();
+    this.root?.querySelectorAll('dialog.pack-rewards-dialog[open]').forEach(dialog => dialog.close());
     this._cancelDrag();
     this._hideContextMenu();
     this._disableInvCursor();
@@ -1068,6 +1069,18 @@ export class InventoryUI {
     if (canRecycleItem(item, this.game.player?.raidLevel ?? 1) && container === 'item') {
       this._appendRaidQuantityAction(actions, 'Recycle', item, this._stackAmountForSplit(item) || 1,
         (count) => this._tryRecycleItem(index, container, count));
+    }
+
+    if (container === 'item' && item.kind === 'material' && item.key === 'fuel') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'inv-context-btn ui-action-red';
+      this._setBtnLabel(button, 'Refuel');
+      this._bindContextAction(button, () => {
+        this.game.refuelCar(index);
+        this._renderAfterContextAction();
+      });
+      actions.append(button);
     }
 
     if ((isBinoculars(item) || isAccessItem(item) || normalizeConsumableItem(item) || normalizeThrowableItem(item) || (item.kind==='material'&&PLACEABLE_TOOLS.includes(item.key))) && container === 'item') {

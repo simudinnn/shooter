@@ -1,5 +1,5 @@
 import { loadMapCatalog } from './map-catalog.js';
-import { PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from '../js/parkedCar.js';
+import { DRIVE_CAR_SHEET, DRIVE_CAR_BRUSHES, driveCarBrushAngle, driveCarFrame, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from '../js/parkedCar.js';
 import { canonicalAsset, canonicalGround, BASE_GRASS_ASSET, floorTileLayout, drawFloorTile } from '../js/assetPaths.js';
 import { validateStructure } from '../js/structures.js';
 import { ChestManager } from '../js/chests.js';
@@ -58,14 +58,26 @@ function imageFor(asset) {
   return images.get(asset);
 }
 
+function isCarBrush(asset) {
+  return PARKED_CAR_BRUSHES.includes(asset) || DRIVE_CAR_BRUSHES.includes(asset);
+}
+
+function carDepth(asset) {
+  const sheet = imageFor(asset);
+  if (!sheet.naturalWidth) return 16;
+  return mapAssetPath(asset) === DRIVE_CAR_SHEET
+    ? driveCarFrame(sheet, driveCarBrushAngle(asset)).depth : parkedCarDepth(asset, sheet);
+}
+
 function propImageFor(asset) {
   const source = imageFor(asset);
   if (!source.naturalWidth) return null;
+  if (mapAssetPath(asset) === DRIVE_CAR_SHEET) return driveCarFrame(source, driveCarBrushAngle(asset)).image;
   return mapAssetPath(asset) === PARKED_CAR_SHEET ? parkedCarBitmap(source, asset) : source;
 }
 
 function propSortY(entry) {
-  const halfDepth = mapAssetPath(entry.asset) === PARKED_CAR_SHEET ? parkedCarDepth(entry.asset) / 2 : 8;
+  const halfDepth = isCarBrush(entry.asset) ? carDepth(entry.asset) / 2 : 8;
   return entry.y * TILE + (entry.offsetY ?? 0) + halfDepth;
 }
 
@@ -91,8 +103,8 @@ function drawEditorShadows(props) {
     if (entry.asset === PLAYER_SPAWN_ASSET || !mapPropYSort(entry)) continue;
     const image = propImageFor(entry.asset);
     if (!image) continue;
-    const layout = mapAssetPath(entry.asset) === PARKED_CAR_SHEET
-      ? parkedCarLayout(entry.asset, image) : mapPropLayout(entry.asset);
+    const layout = isCarBrush(entry.asset)
+      ? parkedCarLayout(image, carDepth(entry.asset)) : mapPropLayout(entry.asset);
     const w = layout?.width ?? image.width;
     const h = layout?.height ?? image.height;
     const x = entry.x * TILE + (entry.offsetX ?? 0) + (layout?.x ?? Math.floor((TILE - w) / 2));
@@ -146,8 +158,8 @@ function draw() {
             ?? map.layers.tiles.get(map.width * map.height + entry.y * map.width + column)
             ?? map.layers.tiles.get(entry.y * map.width + column))?.asset : null;
         const eastEdge = layer === 'props' && mapWallEastEdge(entry.asset, floorAt(entry.x - 1), floorAt(entry.x + 1));
-        const layout = mapAssetPath(entry.asset) === PARKED_CAR_SHEET
-          ? parkedCarLayout(entry.asset, image)
+        const layout = isCarBrush(entry.asset)
+          ? parkedCarLayout(image, carDepth(entry.asset))
           : layer === 'props' || layer === 'roofs' ? mapPropLayout(entry.asset, eastEdge) : null;
         if (layout) {
           ctx.drawImage(image, x + layout.x, y + layout.y, layout.width, layout.height);
@@ -300,10 +312,10 @@ function renderPalette() {
     else if(asset==='marker:indoor')button.textContent='Indoor';
     else if (asset === PLAYER_SPAWN_ASSET) button.textContent = 'Spawn';
     else {
-      if (mapAssetPath(asset) === PARKED_CAR_SHEET) {
+      if (isCarBrush(asset)) {
         const source = imageFor(asset);
         const preview = () => {
-          const bitmap = parkedCarBitmap(source, asset);
+          const bitmap = propImageFor(asset);
           if (bitmap) image.src = bitmap.toDataURL();
         };
         if (source.naturalWidth) preview();
@@ -312,9 +324,9 @@ function renderPalette() {
       image.alt = '';
       button.append(image);
     }
-    if (asset.includes('#') || asset === PARKED_CAR_SHEET) {
+    if (asset.includes('#') || isCarBrush(asset)) {
       const label = document.createElement('small');
-      label.textContent = mapAssetPath(asset) === PARKED_CAR_SHEET
+      label.textContent = isCarBrush(asset)
         ? (asset.split('#')[1] ?? '0') + '°' : asset.split('#')[1];
       button.append(label);
     }
@@ -569,10 +581,13 @@ async function init() {
       scheduleDraw();
     } else if (event.code === 'KeyR' && !event.repeat && !event.ctrlKey && !event.metaKey
       && !event.target.matches('input, select, textarea') && !stroke && !drag && !groupDrag) {
-      const rotate = asset => PARKED_CAR_BRUSHES[(PARKED_CAR_BRUSHES.indexOf(asset) + 1) % PARKED_CAR_BRUSHES.length];
+      const rotate = asset => {
+        const brushes = DRIVE_CAR_BRUSHES.includes(asset) ? DRIVE_CAR_BRUSHES : PARKED_CAR_BRUSHES;
+        return brushes[(brushes.indexOf(asset) + 1) % brushes.length];
+      };
       const changes = new Map();
       for (const item of selection?.items ?? []) {
-        if (item.layer !== 'props' || !PARKED_CAR_BRUSHES.includes(item.entry.asset)) continue;
+        if (item.layer !== 'props' || !isCarBrush(item.entry.asset)) continue;
         const before = item.entry;
         const after = { ...before, asset: rotate(before.asset) };
         map.layers.props.set(item.key, after);
@@ -584,7 +599,7 @@ async function init() {
         commit('props', changes);
       } else {
         const brush = brushes.get('props');
-        if (byId('layer').value === 'props' && !erasing && PARKED_CAR_BRUSHES.includes(brush)) {
+        if (byId('layer').value === 'props' && !erasing && isCarBrush(brush)) {
           event.preventDefault();
           brushes.set('props', rotate(brush));
           renderPalette();

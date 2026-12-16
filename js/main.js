@@ -1,6 +1,7 @@
 import { resolveBlueprint } from './blueprints.js';
 import { doorAccessError, isAccessItem } from './doorAccess.js';
 import { loadStructures, generateStructureMap } from './structures.js';
+import { driveCarFrame } from './parkedCar.js';
 import { PLACEABLE_TOOLS, isBinoculars, nearestPackChest, segmentDistance } from './tools.js';
 import { cashTotal, changeCash } from './cash.js';
 import { normalizeThrowableItem } from './throwables.js';
@@ -442,16 +443,16 @@ class Game {
     const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
     curtain.classList.add('visible');
     try {
-      await curtain.animate([{ opacity: 0 }, { opacity: 1 }], {
+      await curtain.animate?.([{ opacity: 0 }, { opacity: 1 }], {
         duration, easing: 'ease-in', fill: 'forwards',
-      }).finished;
+      })?.finished.catch(() => {});
       showSafeZone();
-      await curtain.animate([{ opacity: 1 }, { opacity: 0 }], {
+      await curtain.animate?.([{ opacity: 1 }, { opacity: 0 }], {
         duration: duration * 1.5, easing: 'ease-out', fill: 'forwards',
-      }).finished;
+      })?.finished.catch(() => {});
     } finally {
       curtain.classList.remove('visible');
-      curtain.getAnimations().forEach(animation => animation.cancel());
+      curtain.getAnimations?.().forEach(animation => animation.cancel());
     }
   }
 
@@ -844,12 +845,19 @@ class Game {
     const button = summary.querySelector('#raid-result-continue');
     button.disabled = false;
     button.onclick = async () => {
+      if (button.disabled) return;
       button.disabled = true;
-      this.audio.stopLose();
-      await this._fadeToSafeZone(() => {
-        summary.classList.add('hidden');
-        this._showRaidBase(next, onContinue?.() ?? '');
-      });
+      try {
+        this.audio.stopLose();
+        await this._fadeToSafeZone(() => {
+          this._showRaidBase(next, onContinue?.() ?? '');
+          summary.classList.add('hidden');
+        });
+      } catch (error) {
+        console.error('Could not return to the Safe Zone:', error);
+        button.disabled = false;
+        button.focus({ preventScroll: true });
+      }
     };
     summary.classList.remove('hidden');
     button.focus({ preventScroll: true });
@@ -949,6 +957,7 @@ class Game {
         return;
       }
       if (!this.running || this.paused) return;
+      if (this._toggleDriveCar()) return;
       if (this.mobile) {
         this._tryInteract();
       } else if (!this._canCallHatch() || !this._callHatch()) {
@@ -1056,7 +1065,7 @@ class Game {
       e.preventDefault(); this._onMouseMove(e); this._throwHeldItem(); this.mouseDown=false;
     });
     this.canvas.addEventListener('mousedown', (e) => {
-      if (this.mobile) return;
+      if (this.mobile || this.drivenCar) return;
       if ((e.button === 0 || e.button === 2) && this.running && !this.paused && !this._panelOpen()
         && this._usingBinoculars()) {
         e.preventDefault();
@@ -1575,6 +1584,7 @@ class Game {
     });
     preloadPixelTextAtlas();
     this.particles = [];
+    this.drivenCar = null;
     this.heldThrowable = null;
     this._binocularMaskOpacity = 0;
     this._binocularReturn = null;
@@ -1753,7 +1763,8 @@ class Game {
     }
 
 
-    const inventoryOpen = this._panelOpen() || Boolean(this._pendingVault);
+    if (this.drivenCar && !this._panelOpen() && !this._isSpawnRevealActive()) this._updateDriving(dt, time);
+    const inventoryOpen = this._panelOpen() || Boolean(this._pendingVault) || Boolean(this.drivenCar);
     const healing = this.inventoryUI.pendingHeal?.player === this.player;
     if (this.player?.alive && this.world && time >= this._nextTerrainWarmup) {
       this._nextTerrainWarmup = time + 0.08;
@@ -1963,6 +1974,7 @@ class Game {
     const simView = this.getViewBoundsWorld();
     const simPad = TILE * 10;
     const raiders = this.robots.filter((robot) => robot.type === 'raider' && robot.alive);
+    const runningCar = this.drivenCar?.fuel > 0 ? this.drivenCar : null;
     for (const robot of [...this.robots]) {
       if (!robot.alive) continue;
       if (!pointInViewBounds(simView, robot.x, robot.z, simPad)) continue;
@@ -1984,7 +1996,9 @@ class Game {
         }
         continue;
       }
-      const lure = !robot.emerging && this.thrownItems.find((item) => item.key === 'flare'
+      const heardEngine = runningCar && isZombieType(robot.type)
+        && Math.hypot(robot.x - runningCar.x, robot.z - runningCar.z) <= 30;
+      const lure = !heardEngine && !robot.emerging && this.thrownItems.find((item) => item.key === 'flare'
         && item.flight <= 0 && !item.done && Math.hypot(robot.x - item.x, robot.z - item.z) <= TILE * 12);
       if (lure && !(robot.zombieHitPause > 0)) {
         robot.zombieRunning = false;
@@ -2009,7 +2023,7 @@ class Game {
       }
       let target = this.player;
       let targetRange = Math.min(24, Math.hypot(robot.x - target.x, robot.z - target.z));
-      for (const raider of raiders) {
+      for (const raider of heardEngine ? [] : raiders) {
         const distance = Math.hypot(robot.x - raider.x, robot.z - raider.z);
         if (!raider.alive || distance >= targetRange
           || !hasCombatSight(this.world, robot, raider)) continue;
@@ -2040,7 +2054,8 @@ class Game {
           ));
           return true;
         }
-      }, (r, angle, damage) => this._enemyShoot(r, angle, damage), this.buildings, time);
+      }, (r, angle, damage) => this._enemyShoot(r, angle, damage), this.buildings, time,
+      heardEngine ? runningCar.obstacle : null);
       if (robot.emerging) {
         robot.groundSpewAcc += dt;
         const spewRate = 0.035;
@@ -2841,8 +2856,159 @@ class Game {
     return true;
   }
 
+  _nearbyDriveCar() {
+    if (!this.player?.alive || this._panelOpen() || this._pendingVault
+      || this.inventoryUI.pendingHeal || this.inventoryUI.pendingChest) return null;
+    return this.world.driveCars?.find(prop => prop.obstacle
+      && Math.hypot(prop.x - this.player.x, prop.z - this.player.z) <= 5) ?? null;
+  }
+
+  _toggleDriveCar() {
+    if (this._isSpawnRevealActive() || this._panelOpen()) return false;
+    const car = this.drivenCar;
+    if (car) {
+      const shape = this.player.getMoveCollider();
+      const sin = Math.sin(car.angle);
+      const cos = Math.cos(car.angle);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const side = dx * (car.obstacle.halfW + 2.5);
+        const along = dz * (car.obstacle.halfH + 2.5);
+        const x = car.x + side * cos + along * sin;
+        const z = car.z - side * sin + along * cos - (shape.zOff ?? 0);
+        if (this.world.checkCollisionShape(x, z, shape)) continue;
+        this.player.x = x;
+        this.player.z = z;
+        car.speed = 0;
+        car.braking = false;
+        this.drivenCar = null;
+        return true;
+      }
+      this.items.setPickupMsg('No room to exit here.', { error: true });
+      return true;
+    }
+    const nearby = this._nearbyDriveCar();
+    if (!nearby) return false;
+    this._lowerBinoculars();
+    this.heldThrowable = null;
+    this.player.cancelReload(performance.now() / 1000);
+    this.mouseDown = false;
+    this.drivenCar = nearby;
+    this.player.x = nearby.x;
+    this.player.z = nearby.z;
+    return true;
+  }
+
+  _updateDriving(dt, time) {
+    const car = this.drivenCar;
+    const { moveX, moveZ } = this._getMoveInput();
+    const magnitude = Math.min(1, Math.hypot(moveX, moveZ));
+    const mobileAim = Math.atan2(-moveX, -moveZ);
+    const mobileReverse = this.mobile && car.speed <= 0
+      && Math.abs(this._angleDelta(car.angle, mobileAim)) > Math.PI * 0.75;
+    const throttle = this.mobile ? magnitude * (mobileReverse ? -1 : 1) : -moveZ;
+    const maxForwardSpeed = 24;
+    const blocked = throttle > 0 && Math.abs(car.speed) < 0.01 && this._zombiesBlockCar(car);
+    const targetSpeed = car.fuel > 0 && !blocked ? throttle * (throttle < 0 ? 8 : maxForwardSpeed) : 0;
+    const braking = car.speed * throttle < 0;
+    car.braking = braking || (this.mobile && !magnitude && Math.abs(car.speed) > 0.1);
+    const rate = braking ? 55 : throttle && car.fuel > 0 ? 15 : 9;
+    const desiredSpeed = braking ? 0 : targetSpeed;
+    car.speed += Math.max(-rate * dt, Math.min(rate * dt, desiredSpeed - car.speed));
+    if (Math.abs(car.speed) < 0.01) {
+      car.speed = 0;
+      return;
+    }
+
+    const turn = this.mobile && magnitude
+      ? this._angleDelta(car.angle, mobileAim + (car.speed < 0 ? Math.PI : 0))
+      : -moveX * Math.sign(car.speed);
+    const steering = 2.8 * Math.min(1, Math.abs(car.speed) / 8) * (1 - 0.45 * Math.abs(car.speed) / maxForwardSpeed);
+    const travel = car.speed * dt;
+    const steps = Math.max(1, Math.ceil(Math.abs(travel) / 0.3));
+    const obstacle = car.obstacle;
+    const stepAngle = Math.max(-steering * dt, Math.min(steering * dt, turn)) / steps;
+    this.world.removeDynamicObstacle(obstacle);
+    let distance = 0;
+    for (let step = 0; step < steps; step++) {
+      const angle = car.angle + stepAngle;
+      const x = car.x - Math.sin(angle) * travel / steps;
+      const z = car.z - Math.cos(angle) * travel / steps;
+      const shape = { kind: 'aabb', halfW: obstacle.halfW, halfH: obstacle.halfH, angle, zOff: 0 };
+      if (this.world.checkCollisionShape(x, z, shape)) {
+        if (Math.abs(car.speed) > 8) this.audio.cue('trapHit', this._soundOffset(car, car.z));
+        car.speed = 0;
+        break;
+      }
+      const frame = driveCarFrame(car.driveSheet, angle);
+      Object.assign(obstacle, { x, z, angle });
+      Object.assign(car, { x, z, angle, image: frame.image, stackHalfDepth: frame.depth * TILE / 32 });
+      distance += Math.abs(travel / steps);
+      this._checkCarImpacts(car, time);
+    }
+    this.world.addDynamicObstacle(obstacle);
+    car.fuel = Math.max(0, car.fuel - distance * 0.12);
+    this.player.x = car.x;
+    this.player.z = car.z;
+    this.player.angle = car.angle + Math.PI;
+  }
+
+  _zombiesBlockCar(car) {
+    const { halfW, halfH } = car.obstacle;
+    const sin = Math.sin(car.angle);
+    const cos = Math.cos(car.angle);
+    let blockers = 0;
+    for (const enemy of this.robots) {
+      if (!enemy.alive || enemy.emerging || !isZombieType(enemy.type)) continue;
+      const dx = enemy.x - car.x;
+      const dz = npcCollisionZ(enemy) - car.z;
+      const ahead = -(dx * sin + dz * cos);
+      if (ahead < halfH - 0.5 || ahead > halfH + 2.25) continue;
+      if (Math.abs(dx * cos - dz * sin) > halfW + 1.25) continue;
+      if (++blockers === 3) return true;
+    }
+    return false;
+  }
+
+  _checkCarImpacts(car, time) {
+    const speed = Math.abs(car.speed);
+    if (speed < 4) return;
+    const { halfW: halfWidth, halfH: halfLength } = car.obstacle;
+    const sin = Math.sin(car.angle);
+    const cos = Math.cos(car.angle);
+    for (const enemy of [...this.robots]) {
+      if (!enemy.alive || enemy.emerging || time < (car.impactCooldowns.get(enemy) ?? 0)) continue;
+      const dx = enemy.x - car.x;
+      const dz = npcCollisionZ(enemy) - car.z;
+      const across = Math.abs(dx * cos - dz * sin);
+      const along = -(dx * sin + dz * cos) * Math.sign(car.speed);
+      const radius = Math.min(0.65, enemy.radius);
+      if (across > halfWidth + radius || Math.abs(along) > halfLength + radius) continue;
+      const direct = along > 0 && across <= halfWidth * 0.65;
+      const damage = direct && speed >= 19 ? enemy.health : Math.round(speed * (direct ? 2.8 : 1.15));
+      car.impactCooldowns.set(enemy, time + 0.8);
+      this._damageRobot(enemy, damage, car.x, car.z);
+    }
+  }
+
+  refuelCar(index) {
+    const player = this.player;
+    const item = player.itemSlots[index];
+    if (item?.kind !== 'material' || item.key !== 'fuel' || !player.isItemSlotUnlocked(index)) return false;
+    const car = this.drivenCar ?? this.world.driveCars?.find(prop => Math.hypot(prop.x - player.x, prop.z - player.z) <= 5);
+    if (!car || car.fuel >= 100) {
+      this.items.setPickupMsg(car ? 'Fuel tank is full.' : 'Move closer to a car.', { error: true });
+      return false;
+    }
+    car.fuel = Math.min(100, car.fuel + 45);
+    player.itemSlots[index] = item.amount > 1 ? { ...item, amount: item.amount - 1 } : null;
+    this.audio.cue('containerOpen');
+    this.items.setPickupMsg('Car refueled.');
+    return true;
+  }
+
   _tryInteract() {
     if (this._isSpawnRevealActive()) return false;
+    if (this._toggleDriveCar()) return true;
     if (this._callHatch()) return true;
     if (this.mobile) {
       const window = this._getInteractWindow();
@@ -3721,6 +3887,19 @@ class Game {
         if (!actor.alive || !(actor.burn?.until > drawTime) || !inView(actor.x, actor.z, TILE * 2)) continue;
         fires.push({ x: actor.x, z: npcCollisionZ(actor), radius: 34, strength: 0.72, lift: 8 });
       }
+      const car = this.drivenCar;
+      if (car?.braking) {
+        const scale = tilePx / 16;
+        const rear = 11 * scale / PPU;
+        fires.push({
+          x: car.x + Math.sin(car.angle) * rear,
+          z: car.z + Math.cos(car.angle) * rear,
+          radius: 9 * scale,
+          lift: 3 * scale,
+          strength: 0.85,
+          tint: '255, 24, 24',
+        });
+      }
     }
     const hasLocalLights = fires.length || this._muzzleFlashes.some(flash => flash.until > drawTime);
     const edgeGrassDraws = [];
@@ -3787,7 +3966,33 @@ class Game {
       ctx.restore();
     };
     const brightParticles = [];
+    for (const car of this.world.driveCars ?? []) {
+      if (!inView(car.x, car.z, TILE * 3)) continue;
+      const point = worldToScreen(car.x, car.z);
+      const scale = tilePx / 16;
+      if (drawContactShadows) characterShadows.push({ x: point.x, feetY: point.y,
+        rx: car.obstacle.halfW * PPU, ry: car.stackHalfDepth * PPU });
+      drawList.push({ z: car.z + car.stackHalfDepth, sortBias: SORT_ENTITY,
+        bakedShade: bakedShade(car.x, car.z),
+        draw: () => {
+          ctx.drawImage(car.image, point.x - car.image.width * scale / 2,
+            point.y + car.stackHalfDepth * PPU - car.image.height * scale,
+            car.image.width * scale, car.image.height * scale);
+          if (!car.braking) return;
+          const sin = Math.sin(car.angle);
+          const cos = Math.cos(car.angle);
+          for (const side of [-4, 4]) {
+            const x = Math.round(point.x + (sin * 11 + cos * side) * scale);
+            const y = Math.round(point.y + (cos * 11 - sin * side - 3) * scale);
+            ctx.fillStyle = '#ff2929';
+            ctx.fillRect(x - scale, y - scale, 2 * scale, 2 * scale);
+            ctx.fillStyle = '#ff9990';
+            ctx.fillRect(x, y - scale, scale, scale);
+          }
+        } });
+    }
     for (const prop of visibleProps) {
+      if (prop.driveSheet) continue;
       if (!inView(prop.x, prop.z, TILE * (prop.tree ? 4 : 2))) continue;
       const p = worldToScreen(prop.x, prop.z);
       const nativeScale = tilePx / 16;
@@ -4138,12 +4343,12 @@ class Game {
     const playerBounce = (getPlayerBounceY(this.player, drawTime));
     const idleBreath = (this._weaponBreathY ?? 0);
     const playerAnim = getPlayerAnim(this.player, drawTime);
-    addCharacterShadow(this._entityToScreen(playerX, playerZ), CHAR_NATIVE_PX, SPRITE_PLAYER);
+    if (!this.drivenCar) addCharacterShadow(this._entityToScreen(playerX, playerZ), CHAR_NATIVE_PX, SPRITE_PLAYER);
     if (characterShadows.length) {
       this._drawContactShadows(ctx, characterShadows, camT, tilePx, shadowGridOrigin, drawShadows && BAKED_SHADOWS);
     }
     const playerShade = bakedShade(playerX, playerZ + this.player.getMoveCollider(PPU).zOff);
-    drawList.push({ z: playerSortZ, sortBias: SORT_ENTITY, bakedShade: playerShade, draw: () => {
+    if (!this.drivenCar) drawList.push({ z: playerSortZ, sortBias: SORT_ENTITY, bakedShade: playerShade, draw: () => {
       const s = this._entityToScreen(this.player.x, this.player.z);
       this.sprites.draw(ctx, playerSheet, s.x, s.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
       const [vest, backpack] = this.player.equipmentSlots;
@@ -4166,7 +4371,7 @@ class Game {
         this._drawWeaponSprite(target, this._getGunScreenPose(drawTime), gunClip);
       }
     };
-    drawList.push({ z: playerSortZ, sortBias: SORT_GUN, bakedShade: playerShade, draw: () => drawPlayerHand(ctx) });
+    if (!this.drivenCar) drawList.push({ z: playerSortZ, sortBias: SORT_GUN, bakedShade: playerShade, draw: () => drawPlayerHand(ctx) });
     for (const building of visibleBuildings) {
       const playerInside = insideBuilding === building;
       const bOriginX = building.originX;
@@ -4408,8 +4613,9 @@ class Game {
         const position = worldToScreen(fire.x, fire.z);
         const x = position.x, y = position.y - (fire.lift ?? 0);
         fire.clip = makeLightClip(fire.x, fire.z, x, y, fire.radius);
-        const flicker = 0.92 + 0.05 * Math.sin(drawTime * 29 + fire.x) + 0.03 * Math.sin(drawTime * 48 + fire.z);
-        fire.strength *= flicker;
+        if (!fire.tint) {
+          fire.strength *= 0.92 + 0.05 * Math.sin(drawTime * 29 + fire.x) + 0.03 * Math.sin(drawTime * 48 + fire.z);
+        }
         fire.x = x;
         fire.y = y;
       }
@@ -4824,7 +5030,16 @@ class Game {
       : null;
     const window = this._getInteractWindow(!this.mobile);
     const mbInteract = document.getElementById('mb-interact');
-    const mobileAction = canCallHatch ? ['pick_up', 'Call extract']
+    const fuelCar = this.drivenCar ?? this._nearbyDriveCar();
+    const fuelHud = this._fuelHud ??= document.getElementById('car-fuel');
+    fuelHud.hidden = !fuelCar;
+    if (fuelCar) {
+      const fuel = Math.ceil(fuelCar.fuel);
+      fuelHud.querySelector('progress').value = fuel;
+      this._setPixelText(fuelHud.querySelector('span'), fuel + '%', PIXEL_TEXT_SCALE_SM);
+    }
+    const carAction = this.drivenCar ? 'Exit car' : this._nearbyDriveCar() ? 'Drive car' : null;
+    const mobileAction = carAction ? ['open_door', carAction] : canCallHatch ? ['pick_up', 'Call extract']
       : window ? ['jump_through_window', 'Climb through window']
       : canToggleDoor && !lockedLabel ? ['open_door', interactDoor.doorOpen ? 'Close door' : 'Open door']
       : canOpenChestMobile || canOpenCorpseMobile || canPickupDropMobile ? ['pick_up', 'Loot'] : null;
@@ -4856,15 +5071,15 @@ class Game {
       }
     }
 
-    const showPrompt = !this.mobile && (canCallHatch || window || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
+    const showPrompt = !this.mobile && (carAction || canCallHatch || window || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
     const prompt = this.el.interactPrompt;
     prompt.classList.toggle('hidden', !showPrompt);
     if (showPrompt) {
       const doorVerb = interactDoor?.doorOpen ? 'close' : 'open';
-      const text = canCallHatch ? 'to call extract' : window ? 'to jump through window' : canToggleDoor
+      const text = carAction ? 'to ' + carAction.toLowerCase() : canCallHatch ? 'to call extract' : window ? 'to jump through window' : canToggleDoor
         ? (lockedLabel ?? ('to ' + doorVerb + ' door'))
         : canOpenCorpse ? 'to loot' : pickupDrop ? pickupDrop.label : 'to open';
-      const action = canCallHatch ? 'e' : window ? 'space' : canToggleDoor && lockedLabel ? '' : 'right_click';
+      const action = carAction || canCallHatch ? 'e' : window ? 'space' : canToggleDoor && lockedLabel ? '' : 'right_click';
       if (prompt.dataset.text !== text || prompt.dataset.action !== action) {
         const icon = document.createElement('span');
         icon.className = 'raid-action-prompt-icon';
@@ -4876,10 +5091,13 @@ class Game {
         prompt.dataset.action = action;
         prompt.setAttribute('aria-label', (action === 'e' ? 'E ' : action === 'space' ? 'Space ' : action ? 'Right click ' : '') + text);
       }
-      prompt.style.left = this.mouse.clientX + 'px';
-      prompt.style.top = (this.mouse.clientY - 72) + 'px';
+      const car = this.drivenCar;
+      const point = car && this._worldToScreen(car.x, car.z);
+      const anchor = point && this._internalScreenToClient(point.x, point.y + car.stackHalfDepth * PPU);
+      prompt.style.left = (anchor?.x ?? this.mouse.clientX) + 'px';
+      prompt.style.top = (anchor ? anchor.y + 8 : this.mouse.clientY - 72) + 'px';
       prompt.style.bottom = 'auto';
-      prompt.style.transform = 'translate(-50%, -100%)';
+      prompt.style.transform = anchor ? 'translateX(-50%)' : 'translate(-50%, -100%)';
     } else {
       this.el.interactPrompt.style.left = '';
       this.el.interactPrompt.style.top = '';

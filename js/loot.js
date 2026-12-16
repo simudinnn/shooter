@@ -484,7 +484,7 @@ export function getItemDescription(item) {
     if (item.key === 'repair_kit') return 'Repairs firearms and melee weapons.';
     if (item.key === 'sewing_kit') return 'Repairs clothing and backpacks.';
     if (item.key === 'upgrade_kit') return 'Upgrade kit.';
-    if (item.key === 'fuel') return 'Fuel for machinery. Can also be sold.';
+    if (item.key === 'fuel') return 'Fuel for vehicles.';
     return 'Valuable. Sell in the safe zone.';
   }
   if (item.kind === 'throwable') {

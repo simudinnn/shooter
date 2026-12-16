@@ -165,11 +165,11 @@ export function applyNightOverlay(ctx, w, h, nightFactor, lamp = null, flashes =
   ctx.restore();
 }
 
-function drawFireLight(ctx, { x, y, radius, strength, clip }, color) {
+function drawFireLight(ctx, { x, y, radius, strength, clip, tint = '255, 112, 28' }, color) {
   ctx.save();
   clip(ctx);
   const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  const rgb = color ? '255, 112, 28' : '0, 0, 0';
+  const rgb = color ? tint : '0, 0, 0';
   const alpha = strength * (color ? 0.48 : 1);
   glow.addColorStop(0, 'rgba(' + rgb + ', ' + alpha + ')');
   glow.addColorStop(0.42, 'rgba(' + rgb + ', ' + alpha * 0.56 + ')');

@@ -366,14 +366,14 @@ export class Robot {
   }
 
   /** Pathfind toward player (or door) while chasing; returns true if position changed. */
-  _chaseMove(dt, player, world, robots, buildings, time) {
+  _chaseMove(dt, player, world, robots, buildings, time, approachGoal = null) {
     const prevX = this.x;
     const prevZ = this.z;
     const targetFeet = { x: player.x, z: entityFeetZ(player) };
     const direct = isZombieType(this.type) ? this._directHuntTarget === player && this.searchPhase !== 'investigate'
       : this.type === 'raider' && !world.segmentBlocked(this.x, entityFeetZ(this), targetFeet.x, targetFeet.z,
         this.getMoveCollider().radius, false, null, { solidTrace: true });
-    const doorGoal = direct ? { x: player.x, z: player.z, kind: 'target' }
+    const doorGoal = direct ? (approachGoal ?? { x: player.x, z: player.z, kind: 'target' })
       : isZombieType(this.type) ? this._doorGoal
       : this.type === 'raider' && world.raidMap ? getDoorPursuitGoal(this, targetFeet, world, buildings, time, 1) : null;
     const nav = updateChaseNav(this, player, world, buildings, time, dt,doorGoal);
@@ -572,7 +572,7 @@ export class Robot {
     this._applyLocomotion(prevX, prevZ, dt, 14);
   }
 
-  update(dt, player, world, robots, onMeleeHit, onShoot = null, buildings = null, time = 0) {
+  update(dt, player, world, robots, onMeleeHit, onShoot = null, buildings = null, time = 0, engineObstacle = null) {
     if (!this.alive) return;
     this.meleeCooldown -= dt;
     this.jumpCooldown -= dt;
@@ -641,28 +641,31 @@ export class Robot {
     const hasSight = canEnemySeePlayer(this, player, world, buildings, detectRange);
     updateEnemySpotTimer(this, hasSight, dt);
     const canSee = hasSight && (!isZombieType(this.type) || isEnemySpotted(this));
-    updateEnemyLastKnown(this, player, canSee);
+    updateEnemyLastKnown(this, player, canSee || Boolean(engineObstacle));
 
     this._doorNow=time;
-    if(canSee){this._doorMemoryUntil=time+14;this._doorTarget={x:player.x,z:entityFeetZ(player)};}
-    const direct = canSee && !world.segmentBlocked(this.x, entityFeetZ(this), player.x, entityFeetZ(player),
-      this.getMoveCollider().radius, false, null, { solidTrace: true });
+    if (canSee || engineObstacle) {
+      this._doorMemoryUntil = time + 14;
+      this._doorTarget = { x: player.x, z: entityFeetZ(player) };
+    }
+    const direct = (canSee || engineObstacle) && !world.segmentBlocked(this.x, entityFeetZ(this), player.x, entityFeetZ(player),
+      this.getMoveCollider().radius, false, null, { solidTrace: true, ignoreObstacle: engineObstacle });
     if (!direct && this.canVaultWindow && time >= this.nextWindowVault
       && (this.chasing || this.aggroByHit || canSee) && this._tryWindowVault(world, player, robots)) {
       this.nextWindowVault = time + 2;
       return;
     }
     this._directHuntTarget = direct ? player : null;
-    this._doorGoal = !direct && (this.chasing || this.aggroByHit || canSee) && time < (this._doorMemoryUntil ?? 0)
+    this._doorGoal = !direct && (this.chasing || this.aggroByHit || canSee || engineObstacle) && time < (this._doorMemoryUntil ?? 0)
       ? getDoorPursuitGoal(this, this._doorTarget, world, buildings, time) : null;
     if (direct) {
       this.searchPhase = 'chase';
       this.searchTimer = 0;
-    } else if (advanceEnemySearchPhase(this, canSee, dt, player, buildings).forget) {
+    } else if (!engineObstacle && advanceEnemySearchPhase(this, canSee, dt, player, buildings).forget) {
       clearEnemyCombatState(this);
     }
 
-    const chasing = shouldEnemyChase(this, dist, chaseRange, canSee);
+    const chasing = engineObstacle || shouldEnemyChase(this, dist, chaseRange, canSee);
     if (isZombieType(this.type)) {
       this._updateDodge(time, chasing && direct && dist <= 26
         && dist > this.meleeRange + player.radius + 0.5);
@@ -688,16 +691,36 @@ export class Robot {
           return;
         }
       }
-      if (this.zombieRunSpeed && (canSee||this._doorGoal)) {
+      if (this.zombieRunSpeed && (canSee || this._doorGoal || engineObstacle)) {
         this.zombieRunning = true;
         this.speed = this.zombieRunSpeed;
       }
-      moving = this._updateHuntMove(dt, player, world, robots, buildings, time, dx, dz);
+      moving = engineObstacle
+        ? this._chaseMove(dt, player, world, robots, buildings, time, this._carApproachGoal(engineObstacle))
+        : this._updateHuntMove(dt, player, world, robots, buildings, time, dx, dz);
     } else if (!this.chasing) {
       moving = this._updateWander(dt, world, player, robots, 0.45);
     }
 
     this._applyLocomotion(prevX, prevZ, dt, moving ? (this.chasing ? 10 : 6) : 0);
+  }
+
+  _carApproachGoal(car) {
+    const shape = this.getMoveCollider();
+    const dx = this.x - car.x;
+    const dz = this.z + shape.zOff - car.z;
+    const sin = Math.sin(car.angle);
+    const cos = Math.cos(car.angle);
+    const width = car.halfW + shape.radius + 0.35;
+    const depth = car.halfH + shape.radius + 0.35;
+    const side = dx * cos - dz * sin;
+    const along = dx * sin + dz * cos;
+    const scale = Math.max(0.001, Math.abs(side) / width, Math.abs(along) / depth);
+    return {
+      x: car.x + (side * cos + along * sin) / scale,
+      z: car.z + (-side * sin + along * cos) / scale - shape.zOff,
+      kind: 'target',
+    };
   }
 
   static findSpawnPoint(world, existing, minPlayerDist = 14, player = null) {

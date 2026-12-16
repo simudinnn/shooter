@@ -60,6 +60,39 @@ function segmentHitsBox(x, z, dx, dz, cx, cz, halfW, halfH) {
     <= Math.min(1, Math.max(tx0, tx1), Math.max(tz0, tz1));
 }
 
+// Car sprites rotate by -angle. This converts world offsets into box coordinates.
+function boxLocal(dx, dz, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: dx * cos - dz * sin, z: dx * sin + dz * cos };
+}
+
+function boxAxes(angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return [[cos, -sin], [sin, cos]];
+}
+
+function rotatedBoxOverlap(a, b) {
+  const axesA = boxAxes(a.angle ?? 0);
+  const axesB = boxAxes(b.angle ?? 0);
+  const dx = a.x - b.x;
+  const dz = a.z - b.z;
+  const reach = (box, axes, x, z) => box.halfW * Math.abs(x * axes[0][0] + z * axes[0][1])
+    + box.halfH * Math.abs(x * axes[1][0] + z * axes[1][1]);
+  let push = null;
+  for (const [x, z] of [...axesA, ...axesB]) {
+    const distance = dx * x + dz * z;
+    const overlap = reach(a, axesA, x, z) + reach(b, axesB, x, z) - Math.abs(distance);
+    if (overlap <= 0) return null;
+    if (!push || overlap < push.overlap) {
+      const direction = Math.sign(distance) || 1;
+      push = { overlap, x: x * direction * overlap, z: z * direction * overlap };
+    }
+  }
+  return push;
+}
+
 const BAKE_VERSION = 102;
 const MAX_CACHED_CHUNKS = 256;
 const MAX_GROUND_OVERLAYS = 32;
@@ -1080,6 +1113,10 @@ export class World {
   _circleAabbHit(px, pz, pr, obs, soft = false, forBullets = false, bulletCtx = null) {
     const { halfW, halfH } = this._aabbHalfExtents(obs, soft);
     const { x: ox, z: oz } = this._aabbCenter(obs, soft);
+    if (obs.angle) {
+      const local = boxLocal(px - ox, pz - oz, obs.angle);
+      return this._aabbCircleHit(0, 0, halfW, halfH, local.x, local.z, pr);
+    }
     if (forBullets && bulletUsesFootLevel(obs)) {
       if (this._bulletHugsSouthExterior(obs, bulletCtx)
         && (bulletCtx?.segDz == null || bulletCtx.segDz >= -0.02)) {
@@ -1098,6 +1135,12 @@ export class World {
   _pushCircleFromAabb(px, pz, pr, obs, soft = false) {
     const { halfW, halfH } = this._aabbHalfExtents(obs, soft);
     const { x: ox, z: oz } = this._aabbCenter(obs, soft);
+    if (obs.angle) {
+      const local = boxLocal(px - ox, pz - oz, obs.angle);
+      const pushed = this._pushCircleFromAabb(local.x, local.z, pr, { x: 0, z: 0, halfW, halfH });
+      const outside = boxLocal(pushed.x, pushed.z, -obs.angle);
+      return { x: ox + outside.x, z: oz + outside.z };
+    }
     const cx = Math.max(ox - halfW, Math.min(px, ox + halfW));
     const cz = Math.max(oz - halfH, Math.min(pz, oz + halfH));
     const dx = px - cx;
@@ -1117,9 +1160,12 @@ export class World {
     return { x: px + dx * push, z: pz + dz * push };
   }
 
-  _aabbAabbHit(acx, acz, halfW, halfH, obs, soft = false) {
+  _aabbAabbHit(acx, acz, halfW, halfH, obs, soft = false, angle = 0) {
     const ext = this._aabbHalfExtents(obs, soft);
     const { x: ox, z: oz } = this._aabbCenter(obs, soft);
+    if (angle || obs.angle) return Boolean(rotatedBoxOverlap(
+      { x: acx, z: acz, halfW, halfH, angle }, { x: ox, z: oz, ...ext, angle: obs.angle },
+    ));
     return Math.abs(acx - ox) < halfW + ext.halfW
       && Math.abs(acz - oz) < halfH + ext.halfH;
   }
@@ -1127,6 +1173,10 @@ export class World {
   _pushAabbFromAabb(acx, acz, halfW, halfH, obs, soft = false) {
     const ext = this._aabbHalfExtents(obs, soft);
     const { x: ox, z: oz } = this._aabbCenter(obs, soft);
+    if (obs.angle) {
+      const push = rotatedBoxOverlap({ x: acx, z: acz, halfW, halfH }, { x: ox, z: oz, ...ext, angle: obs.angle });
+      return { cx: acx + (push?.x ?? 0), cz: acz + (push?.z ?? 0) };
+    }
     const overlapX = halfW + ext.halfW - Math.abs(acx - ox);
     const overlapZ = halfH + ext.halfH - Math.abs(acz - oz);
     if (overlapX <= 0 || overlapZ <= 0) return { cx: acx, cz: acz };
@@ -1250,16 +1300,16 @@ export class World {
       );
     }
     const acx = px;
-    const acz = pz + shape.zOff;
+    const acz = pz + (shape.zOff ?? 0);
     for (const obs of obstacles) {
       if (this._ignoreObstacleInDoorway(obs, px, pz, shape, buildings)) continue;
       if (forNav && !this._navObstacleBlocks(obs)) continue;
-      if (obs.kind === 'circle' && this._aabbCircleHit(acx, acz, shape.halfW, shape.halfH, obs.x, obs.z, obs.radius)) {
+      if (obs.kind === 'circle' && this._circleAabbHit(obs.x, obs.z, obs.radius, { ...shape, x: acx, z: acz })) {
         return true;
       }
       if (obs.kind === 'aabb') {
         if (!soft && !this._aabbHardEnabled(obs)) continue;
-        if (this._aabbAabbHit(acx, acz, shape.halfW, shape.halfH, obs, soft)) return true;
+        if (this._aabbAabbHit(acx, acz, shape.halfW, shape.halfH, obs, soft, shape.angle)) return true;
       }
     }
     return false;
@@ -1313,12 +1363,14 @@ export class World {
         if (obs.kind !== 'aabb' || (!soft && !this._aabbHardEnabled(obs))) continue;
         const { x, z } = this._aabbCenter(obs, soft);
         const { halfW, halfH } = this._aabbHalfExtents(obs, soft);
-        if (!segmentHitsBox(x0, z0, dx, dz, x, z, halfW + radius, halfH + radius)) continue;
-        if (segmentHitsBox(x0, z0, dx, dz, x, z, halfW + radius, halfH)
-          || segmentHitsBox(x0, z0, dx, dz, x, z, halfW, halfH + radius)) return true;
+        const start = obs.angle ? boxLocal(x0 - x, z0 - z, obs.angle) : { x: x0 - x, z: z0 - z };
+        const delta = obs.angle ? boxLocal(dx, dz, obs.angle) : { x: dx, z: dz };
+        if (!segmentHitsBox(start.x, start.z, delta.x, delta.z, 0, 0, halfW + radius, halfH + radius)) continue;
+        if (segmentHitsBox(start.x, start.z, delta.x, delta.z, 0, 0, halfW + radius, halfH)
+          || segmentHitsBox(start.x, start.z, delta.x, delta.z, 0, 0, halfW, halfH + radius)) return true;
         for (const sideX of [-1, 1]) {
           for (const sideZ of [-1, 1]) {
-            if (segmentHitsCircle(x0, z0, dx, dz, lengthSq, x + sideX * halfW, z + sideZ * halfH, radius)) return true;
+            if (segmentHitsCircle(start.x, start.z, delta.x, delta.z, lengthSq, sideX * halfW, sideZ * halfH, radius)) return true;
           }
         }
       }
