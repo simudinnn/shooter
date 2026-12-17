@@ -1346,7 +1346,7 @@ export class World {
     const midX = (x0 + x1) * 0.5;
     const midZ = (z0 + z1) * 0.5;
     const collectPad = dist * 0.5 + 2 + (aimAngle != null ? BULLET_FOOT_Z_OFF + 1 : 0);
-    const obstacles = this.collectObstaclesNear(midX, midZ, collectPad);
+    const obstacles = opts?.onlyObstacle ? [opts.onlyObstacle] : this.collectObstaclesNear(midX, midZ, collectPad);
     if (opts?.feetTrace || opts?.sightTrace || opts?.soundTrace || opts?.solidTrace) {
       const dx = x1 - x0;
       const dz = z1 - z0;

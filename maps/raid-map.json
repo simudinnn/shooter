@@ -7490,7 +7490,7 @@
       }
     ],
     "props": [
-      {"x":11,"y":27,"asset":"assets/buildings/stacks/car2.png#90","plane":0},
+      {"x":11,"y":27,"asset":"assets/buildings/stacks/car.png#90","plane":0},
       {
         "x": 18,
         "y": 28,

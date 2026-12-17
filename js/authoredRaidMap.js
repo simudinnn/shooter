@@ -1,4 +1,4 @@
-import { DRIVE_CAR_SHEET, DRIVE_CAR_BRUSHES, DRIVE_DEPTH, driveCarBrushAngle, driveCarFrame, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from './parkedCar.js';
+import { DRIVE_CAR_SHEET, DRIVE_CAR_BRUSHES, DRIVE_WIDTH, DRIVE_DEPTH, driveCarBrushAngle, driveCarFrame, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from './parkedCar.js';
 import { isTieredItem } from './containers.js';
 import { materialSpritePath } from './materials.js';
 import { canonicalAsset, canonicalGround, BASE_GRASS_ASSET, GRASS_OVERLAY_ASSET, floorTileLayout, drawFloorTile } from './assetPaths.js';
@@ -365,7 +365,7 @@ export class AuthoredRaidWorld extends World {
       stamp(target, image, left, prop.z * scale + 8, width, height, compression, prop.wall && layout?.width === 4);
     };
     for (const prop of this.mapProps) {
-      if (prop.ySort === false) continue;
+      if (prop.ySort === false || prop.driveSheet) continue;
       if (prop.openArt) {
         const open = new Map();
         const closed = new Map();
@@ -521,8 +521,7 @@ export class AuthoredRaidWorld extends World {
     const path = mapAssetPath(asset);
     const source = images.get(path);
     const driveAngle = driveCarBrushAngle(asset);
-    const driveFrame = path === DRIVE_CAR_SHEET && source?.width === 12
-      && source.height >= 25 && source.height % 25 === 0 ? driveCarFrame(source, driveAngle) : null;
+    const driveFrame = path === DRIVE_CAR_SHEET ? driveCarFrame(source, driveAngle) : null;
     if (path === DRIVE_CAR_SHEET && !driveFrame) return;
     const isStack = path === PARKED_CAR_SHEET || Boolean(driveFrame);
     const image = driveFrame?.image ?? (isStack ? parkedCarBitmap(source, asset) : source);
@@ -544,7 +543,10 @@ export class AuthoredRaidWorld extends World {
     const collision = entry.collision ?? (tree || !(/fol+iage/i.test(path) && !/rock/i.test(path)
       || /\/doors\//i.test(path) && !door));
     const prop = { ...position, image, asset, layout, tree, wall, plane: entry.plane, collision, ySort: mapPropYSort(entry) };
-    if (driveFrame) Object.assign(prop, { driveSheet: source, angle: driveAngle, speed: 0, fuel: 60, impactCooldowns: new WeakMap() });
+    if (driveFrame) Object.assign(prop, {
+      driveSheet: source, driveFrame, angle: driveAngle, speed: 0, fuel: 60, health: 250, maxHealth: 250,
+      impactCooldowns: new WeakMap(),
+    });
     if (isStack) prop.stackHalfDepth = stackDepth * TILE / 32;
     this.mapProps.push(prop);
     const span = CHUNK_TILES * TILE;
@@ -642,7 +644,7 @@ export class AuthoredRaidWorld extends World {
     }
     if (!collision) return;
     if (driveFrame) Object.assign(obstacle, {
-      halfW: source.width * pixel / 2,
+      halfW: DRIVE_WIDTH * pixel / 2,
       halfH: DRIVE_DEPTH * pixel / 2,
       angle: driveAngle,
     });

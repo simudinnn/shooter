@@ -40,6 +40,7 @@ const ACTION_CUES = {
   zombieHurt: ['playerHurt', 0.53, 0.72, 44],
   enemyDeath: ['footstep', 0.44, 0.61, 43],
   trapHit: ['casingEject', 0.45, 0.75, 35],
+  carHit: ['playerHurt', 0.58, 0.68, 44],
   infection: ['playerHurt', 0.36, 0.79],
   pause: ['ui_button1', 0.38, 0.71],
   resume: ['ui_button1', 0.38, 1.25],
@@ -87,6 +88,35 @@ export class SoundManager {
     this.muted = !enabled;
     this.volume = volume;
     if (this.master) this.master.gain.value = enabled ? volume : 0;
+  }
+
+  carEngine(revs = null) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (revs === null) {
+      if (!this.engine) return;
+      const { motor, gain } = this.engine;
+      this.engine = null;
+      gain.gain.setTargetAtTime(0, t, 0.045);
+      motor.stop(t + 0.24);
+      return;
+    }
+    if (!this.engine) {
+      const motor = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      motor.type = 'sawtooth';
+      filter.type = 'lowpass';
+      gain.gain.value = 0;
+      motor.connect(filter).connect(gain).connect(this.master);
+      motor.onended = () => { motor.disconnect(); filter.disconnect(); gain.disconnect(); };
+      motor.start();
+      this.engine = { motor, filter, gain };
+    }
+    const { motor, filter, gain } = this.engine;
+    motor.frequency.setTargetAtTime(42 + 62 * revs, t, 0.12);
+    filter.frequency.setTargetAtTime(115 + 240 * revs, t, 0.12);
+    gain.gain.setTargetAtTime(0.055 + 0.085 * revs, t, 0.1);
   }
 
   playUi(name) {
@@ -197,11 +227,12 @@ export class SoundManager {
     }
   }
 
-  cue(name, offset = null) {
+  cue(name, offset = null, volumeScale = 1) {
     const cue = ACTION_CUES[name];
     if (!cue || this.muted || this.volume <= 0) return;
     const [sample, gain, pitch, range = 45] = cue;
-    return this.play(this.buffers[name]?.length ? name : sample, gain * this._effectVolume(offset, range), pitch, offset);
+    return this.play(this.buffers[name]?.length ? name : sample,
+      gain * volumeScale * this._effectVolume(offset, range), pitch, offset);
   }
 
   play(name, volume = 1, playbackRate = 1, offset = null) {

@@ -1,4 +1,4 @@
-const CACHE = 'robot-ruins-v825';
+const CACHE = 'robot-ruins-v836';
 // Bundled game files, including content first requested during a raid.
 const OFFLINE_FILES = [
   "./index.html",
@@ -396,7 +396,7 @@ const OFFLINE_FILES = [
   "./js/packRewards.js",
   "./js/particles.js",
   "./js/parkedCar.js",
-  "./assets/buildings/stacks/car2.png",
+  "./assets/buildings/stacks/car.png",
   "./js/pixelText.js",
   "./js/player.js",
   "./js/raidBase.js",
@@ -421,6 +421,7 @@ const OFFLINE_FILES = [
   "./js/worldMap.js",
   "./maps/catalog.json",
   "./maps/raid-map.json",
+  "./maps/freight-yard.json",
   "./sounds/entities/enemy-footstep-1.ogg",
   "./sounds/entities/enemy-footstep-2.ogg",
   "./sounds/entities/enemy-footstep-3.ogg",

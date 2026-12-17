@@ -1141,7 +1141,7 @@ export function hasCombatSight(world, from, to) {
     return shape ? entity.z + (shape.zOff ?? 0) : entityFeetZ(entity);
   };
   return !world.segmentBlocked(from.x, sightZ(from), to.x, sightZ(to),
-    0, false, null, { sightTrace: true });
+    0, false, null, { sightTrace: true, ignoreObstacle: to.vehicleObstacle });
 }
 
 export function updateEnemySpotTimer(robot, canSee, dt) {

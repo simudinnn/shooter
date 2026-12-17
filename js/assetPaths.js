@@ -1,6 +1,7 @@
 // Keep authored maps compatible with the former world asset folder.
 export function canonicalAsset(asset) {
   if(typeof asset!=='string')return asset;
+  asset = asset.replace(/^assets\/buildings\/stacks\/car2\.png(?=#|$)/i, 'assets/buildings/stacks/car.png');
   return asset.replace(/^assets\/buildings\/walls\/((?:bars[12]|white_fence)\.png)(#[^/]+)?$/i,(_,name,brush='')=>'assets/buildings/fences/'+name+brush).replace(/^assets\/world\/([^/#]+)(#[^/]+)?$/i,(_,name,brush='')=>{
     const folder=/^fol+iage/i.test(name)?'foliage':/^floor/i.test(name)?'floor':/^hatch_/i.test(name)?'misc':null;
     return folder?'assets/buildings/'+folder+'/'+name+brush:'assets/world/'+name+brush;

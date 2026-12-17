@@ -648,7 +648,14 @@ export class Robot {
       this._doorMemoryUntil = time + 14;
       this._doorTarget = { x: player.x, z: entityFeetZ(player) };
     }
-    const direct = (canSee || engineObstacle) && !world.segmentBlocked(this.x, entityFeetZ(this), player.x, entityFeetZ(player),
+    const pursuit = engineObstacle ?? player;
+    const pursuitZ = engineObstacle?.z ?? entityFeetZ(player);
+    if (engineObstacle) {
+      this.lastKnownX = pursuit.x;
+      this.lastKnownZ = pursuitZ;
+      this._doorTarget = { x: pursuit.x, z: pursuitZ };
+    }
+    const direct = (canSee || engineObstacle) && !world.segmentBlocked(this.x, entityFeetZ(this), pursuit.x, pursuitZ,
       this.getMoveCollider().radius, false, null, { solidTrace: true, ignoreObstacle: engineObstacle });
     if (!direct && this.canVaultWindow && time >= this.nextWindowVault
       && (this.chasing || this.aggroByHit || canSee) && this._tryWindowVault(world, player, robots)) {
@@ -672,18 +679,22 @@ export class Robot {
     }
     if (chasing) {
       this.chasing = true;
-      this.angle = isZombieType(this.type) && !canSee && this.hasLastKnown
+      this.angle = isZombieType(this.type) && (!canSee || engineObstacle) && this.hasLastKnown
         ? Math.atan2(this.lastKnownX - this.x, this.lastKnownZ - this.z)
         : Math.atan2(dx, dz);
 
-      if (
+      const carGoal = engineObstacle && this._carApproachGoal(engineObstacle);
+      const canHitCar = isZombieType(this.type) && direct && carGoal
+        && (this.carAttackCooldown ?? 0) <= time
+        && Math.hypot(carGoal.x - this.x, carGoal.z - this.z) <= 0.55;
+      if (this.meleeCooldown <= 0 && (canHitCar || (!engineObstacle &&
         canSee
         && dist < this.meleeRange + player.radius
-        && this.meleeCooldown <= 0
         && canMeleeTarget(world, this.x, this.z, player.x, player.z)
-      ) {
+      ))) {
         const hit = onMeleeHit(this);
         this.meleeCooldown = this.attackRate;
+        if (canHitCar && hit) this.carAttackCooldown = time + 2.2;
         if (isZombieType(this.type) && hit) {
           this.zombieHitPause = 0.2;
           this.moving = false;
@@ -696,7 +707,7 @@ export class Robot {
         this.speed = this.zombieRunSpeed;
       }
       moving = engineObstacle
-        ? this._chaseMove(dt, player, world, robots, buildings, time, this._carApproachGoal(engineObstacle))
+        ? this._chaseMove(dt, player, world, robots, buildings, time, carGoal)
         : this._updateHuntMove(dt, player, world, robots, buildings, time, dx, dz);
     } else if (!this.chasing) {
       moving = this._updateWander(dt, world, player, robots, 0.45);
@@ -1021,6 +1032,7 @@ export class Raider extends Robot {
       this.reloadLeft = Math.max(0, this.reloadLeft - dt);
       if (this.reloadLeft === 0) this.ammo = WEAPONS[this.weaponKey].magSize;
     }
+    const melee = MELEE_WEAPONS[this.weaponKey];
     let target = null;
     let range = 30;
     let bestScore = Infinity;
@@ -1039,7 +1051,9 @@ export class Raider extends Robot {
       }
       secondScore = bestScore;
       bestScore = score;
-      range = distance;
+      const carGoal = melee && candidate === player && player.vehicleObstacle
+        && this._carApproachGoal(player.vehicleObstacle);
+      range = carGoal ? Math.hypot(carGoal.x - this.x, carGoal.z - this.z) : distance;
       target = candidate;
     }
     if (target !== this.reactionTarget) {
@@ -1061,7 +1075,6 @@ export class Raider extends Robot {
     }
     if (this.lastCombatSight && time >= this.lastCombatSight.until) this.lastCombatSight = null;
     const lastSight = this.lastCombatSight;
-    const melee = MELEE_WEAPONS[this.weaponKey];
     const incoming = melee ? this._incomingShotDodge(bullets) : null;
     const threat = incoming?.threat ?? target
       ?? lastSight;
@@ -1119,7 +1132,8 @@ export class Raider extends Robot {
       this.angle = Math.atan2(target.x - this.x, target.z - this.z);
       if (range > weapon.range) {
         if (target === player || Math.hypot(target.x - this.guardPost.x, target.z - this.guardPost.z) < TILE * 5) {
-          this._runToward(dt, target, world, robots, buildings, time);
+          this._runToward(dt, target === player && player.vehicleObstacle
+            ? this._carApproachGoal(player.vehicleObstacle) : target, world, robots, buildings, time);
         }
       }
       else if (attackReady && this.fireCooldown === 0) this.fireCooldown = attack(this, this.angle, target);

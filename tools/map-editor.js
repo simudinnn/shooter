@@ -66,13 +66,13 @@ function carDepth(asset) {
   const sheet = imageFor(asset);
   if (!sheet.naturalWidth) return 16;
   return mapAssetPath(asset) === DRIVE_CAR_SHEET
-    ? driveCarFrame(sheet, driveCarBrushAngle(asset)).depth : parkedCarDepth(asset, sheet);
+    ? driveCarFrame(sheet, driveCarBrushAngle(asset))?.depth : parkedCarDepth(asset, sheet);
 }
 
 function propImageFor(asset) {
   const source = imageFor(asset);
   if (!source.naturalWidth) return null;
-  if (mapAssetPath(asset) === DRIVE_CAR_SHEET) return driveCarFrame(source, driveCarBrushAngle(asset)).image;
+  if (mapAssetPath(asset) === DRIVE_CAR_SHEET) return driveCarFrame(source, driveCarBrushAngle(asset))?.image;
   return mapAssetPath(asset) === PARKED_CAR_SHEET ? parkedCarBitmap(source, asset) : source;
 }
 

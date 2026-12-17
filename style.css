@@ -6463,8 +6463,10 @@ body.mobile-ui #binocular-range .inv-context-slider-thumb {
 .item-tooltip-preview[hidden] { display: none; }
 body.mobile-ui .item-tooltip-preview { --preview-sprite-size: 48px; }
 
-#car-fuel:not([hidden]) { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
-#car-fuel progress { appearance: none; width: clamp(68px, 10vw, 128px); height: 9px; border: 1px solid #554830; background: #171711; }
-#car-fuel progress::-webkit-progress-bar { background: #171711; }
+:is(#car-fuel, #car-condition):not([hidden]) { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+:is(#car-fuel, #car-condition) progress { appearance: none; width: clamp(68px, 10vw, 128px); height: 9px; border: 1px solid #554830; background: #171711; }
+:is(#car-fuel, #car-condition) progress::-webkit-progress-bar { background: #171711; }
+#car-condition progress::-webkit-progress-value { background: #ad5144; }
+#car-condition progress::-moz-progress-bar { background: #ad5144; }
 #car-fuel progress::-webkit-progress-value { background: #d7a84c; }
 #car-fuel progress::-moz-progress-bar { background: #d7a84c; }

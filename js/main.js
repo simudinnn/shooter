@@ -1,7 +1,7 @@
 import { resolveBlueprint } from './blueprints.js';
 import { doorAccessError, isAccessItem } from './doorAccess.js';
 import { loadStructures, generateStructureMap } from './structures.js';
-import { driveCarFrame } from './parkedCar.js';
+import { driveCarFrame, driveCarSortZ, driveCarWreckBitmap } from './parkedCar.js';
 import { PLACEABLE_TOOLS, isBinoculars, nearestPackChest, segmentDistance } from './tools.js';
 import { cashTotal, changeCash } from './cash.js';
 import { normalizeThrowableItem } from './throwables.js';
@@ -273,6 +273,7 @@ class Game {
 
   _showPauseMenu() {
     this.paused = true;
+    this.audio.carEngine();
     const challenges = document.getElementById('raid-pause-challenges');
     challenges.replaceChildren();
     if (this.raidProfile) {
@@ -651,7 +652,8 @@ class Game {
     let raidMap = null;
     this._deploying = true;
     try {
-      const response = await fetch('./maps/raid-map.json', { cache: 'no-store' });
+      const previewMap = new URLSearchParams(location.search).get('map') === 'freight-yard';
+      const response = await fetch(previewMap ? './maps/freight-yard.json' : './maps/raid-map.json', { cache: 'no-store' });
       if (!response.ok) throw new Error('Map file could not be loaded.');
       raidMap = parseRaidMap(await response.json());
     } catch (error) {
@@ -765,6 +767,7 @@ class Game {
   _finishRaid(extracted, abandoned = false) {
     if (!this.running) return;
     this.running = false;
+    this.audio.carEngine();
     this._refreshRadar();
     this.inventoryUI.forceClose();
     this._clearKeyboardInput();
@@ -1968,13 +1971,13 @@ class Game {
     this.items.update(dt);
     this.chunkEntities.update(this.player, time);
     this._syncCamPixels();
-    this.bullets.update(dt, this.world, (b) => this._onBulletHit(b,dt), this.player);
+    this.bullets.update(dt, this.world, (b) => this._onBulletHit(b, dt, time), this.player);
     const navStart = performance.now();
 
     const simView = this.getViewBoundsWorld();
     const simPad = TILE * 10;
     const raiders = this.robots.filter((robot) => robot.type === 'raider' && robot.alive);
-    const runningCar = this.drivenCar?.fuel > 0 ? this.drivenCar : null;
+    const runningCar = this.drivenCar?.fuel > 0 && this.drivenCar.health > 0 ? this.drivenCar : null;
     for (const robot of [...this.robots]) {
       if (!robot.alive) continue;
       if (!pointInViewBounds(simView, robot.x, robot.z, simPad)) continue;
@@ -1998,7 +2001,13 @@ class Game {
       }
       const heardEngine = runningCar && isZombieType(robot.type)
         && Math.hypot(robot.x - runningCar.x, robot.z - runningCar.z) <= 30;
-      const lure = !heardEngine && !robot.emerging && this.thrownItems.find((item) => item.key === 'flare'
+      if (heardEngine) robot.pursuedCar = runningCar;
+      if (robot.pursuedCar?.health <= 0) robot.pursuedCar = null;
+      if (robot.pursuedCar && Math.hypot(robot.x - robot.pursuedCar.x, robot.z - robot.pursuedCar.z) > 40) {
+        robot.pursuedCar = null;
+      }
+      const carTarget = robot.pursuedCar;
+      const lure = !carTarget && !robot.emerging && this.thrownItems.find((item) => item.key === 'flare'
         && item.flight <= 0 && !item.done && Math.hypot(robot.x - item.x, robot.z - item.z) <= TILE * 12);
       if (lure && !(robot.zombieHitPause > 0)) {
         robot.zombieRunning = false;
@@ -2023,7 +2032,7 @@ class Game {
       }
       let target = this.player;
       let targetRange = Math.min(24, Math.hypot(robot.x - target.x, robot.z - target.z));
-      for (const raider of heardEngine ? [] : raiders) {
+      for (const raider of carTarget ? [] : raiders) {
         const distance = Math.hypot(robot.x - raider.x, robot.z - raider.z);
         if (!raider.alive || distance >= targetRange
           || !hasCombatSight(this.world, robot, raider)) continue;
@@ -2032,6 +2041,7 @@ class Game {
       }
       robot.combatTarget = target;
       robot.update(dt, target, this.world, this.robots, (r) => {
+        if (carTarget) return this._damageCar(carTarget, r.meleeDamage);
         if (this.world.segmentBlocked(r.x, entityFeetZ(r), target.x, entityFeetZ(target), 0.16, false)) return;
         if (target !== this.player) {
           const damage = isZombieType(r.type) ? r.meleeDamage * 0.8 : r.meleeDamage;
@@ -2055,7 +2065,7 @@ class Game {
           return true;
         }
       }, (r, angle, damage) => this._enemyShoot(r, angle, damage), this.buildings, time,
-      heardEngine ? runningCar.obstacle : null);
+      carTarget?.obstacle ?? null);
       if (robot.emerging) {
         robot.groundSpewAcc += dt;
         const spewRate = 0.035;
@@ -2125,6 +2135,7 @@ class Game {
     this._weaponBreathY += (breathTarget - this._weaponBreathY) * Math.min(1, dt * 18);
     this._updateThrownItems(dt, time);
     this._updatePlacedTools(dt,time);
+    this._updateCarDamage(dt, time);
     updateParticles(this.particles, dt, this.world, {
       onCasingLand: (casing) => this.audio.casingLand(this._soundOffset(casing, casing.z)),
     });
@@ -2481,11 +2492,14 @@ class Game {
   _raiderAttack(raider, angle, target, time) {
     const melee = MELEE_WEAPONS[raider.weaponKey];
     if (melee) {
-      if (this.world.segmentBlocked(raider.x, entityFeetZ(raider), target.x, entityFeetZ(target), 0.16, false)) return 0.25;
+      const car = target === this.player ? this.drivenCar : null;
+      if (this.world.segmentBlocked(raider.x, entityFeetZ(raider), target.x, entityFeetZ(target),
+        0.16, false, null, { solidTrace: true, ignoreObstacle: car?.obstacle })) return 0.25;
       raider.swingStartedAt = time;
       const damage = Math.round(melee.damage * (isZombieType(target.type) ? 0.75 : 0.55));
       this.audio.melee(this._soundOffset(raider));
-      if (target !== this.player) this._damageRobot(target, damage, raider.x, raider.z, null, false);
+      if (car) this._damageCar(car, damage);
+      else if (target !== this.player) this._damageRobot(target, damage, raider.x, raider.z, null, false);
       else if (target.takeDamage(damage, time)) {
         this.audio.playerHurt(this._soundOffset(this.player));
         this._damageFlashUntil = time + 0.24;
@@ -2859,7 +2873,7 @@ class Game {
   _nearbyDriveCar() {
     if (!this.player?.alive || this._panelOpen() || this._pendingVault
       || this.inventoryUI.pendingHeal || this.inventoryUI.pendingChest) return null;
-    return this.world.driveCars?.find(prop => prop.obstacle
+    return this.world.driveCars?.find(prop => prop.obstacle && prop.health > 0
       && Math.hypot(prop.x - this.player.x, prop.z - this.player.z) <= 5) ?? null;
   }
 
@@ -2880,7 +2894,10 @@ class Game {
         this.player.z = z;
         car.speed = 0;
         car.braking = false;
+        car.reversing = false;
         this.drivenCar = null;
+        this.player.vehicleObstacle = null;
+        this.audio.carEngine();
         return true;
       }
       this.items.setPickupMsg('No room to exit here.', { error: true });
@@ -2893,6 +2910,7 @@ class Game {
     this.player.cancelReload(performance.now() / 1000);
     this.mouseDown = false;
     this.drivenCar = nearby;
+    this.player.vehicleObstacle = nearby.obstacle;
     this.player.x = nearby.x;
     this.player.z = nearby.z;
     return true;
@@ -2903,17 +2921,22 @@ class Game {
     const { moveX, moveZ } = this._getMoveInput();
     const magnitude = Math.min(1, Math.hypot(moveX, moveZ));
     const mobileAim = Math.atan2(-moveX, -moveZ);
-    const mobileReverse = this.mobile && car.speed <= 0
+    const mobileReverse = this.mobile
       && Math.abs(this._angleDelta(car.angle, mobileAim)) > Math.PI * 0.75;
     const throttle = this.mobile ? magnitude * (mobileReverse ? -1 : 1) : -moveZ;
     const maxForwardSpeed = 24;
     const blocked = throttle > 0 && Math.abs(car.speed) < 0.01 && this._zombiesBlockCar(car);
-    const targetSpeed = car.fuel > 0 && !blocked ? throttle * (throttle < 0 ? 8 : maxForwardSpeed) : 0;
+    const engineOn = car.fuel > 0 && car.health > 0;
+    const targetSpeed = engineOn && !blocked ? throttle * (throttle < 0 ? 8 : maxForwardSpeed) : 0;
     const braking = car.speed * throttle < 0;
-    car.braking = braking || (this.mobile && !magnitude && Math.abs(car.speed) > 0.1);
-    const rate = braking ? 55 : throttle && car.fuel > 0 ? 15 : 9;
+    car.braking = car.health > 0 && (braking || (throttle < 0 && car.speed > 0)
+      || (this.mobile && !magnitude && car.speed > 0));
+    car.reversing = engineOn && throttle < 0 && car.speed <= 0;
+    const rate = braking ? 55 : throttle && engineOn ? 15 : 9;
     const desiredSpeed = braking ? 0 : targetSpeed;
     car.speed += Math.max(-rate * dt, Math.min(rate * dt, desiredSpeed - car.speed));
+    this.audio.carEngine(engineOn ? Math.min(1, Math.abs(car.speed) / maxForwardSpeed * 0.72
+      + (braking ? 0 : Math.abs(throttle) * 0.28)) : null);
     if (Math.abs(car.speed) < 0.01) {
       car.speed = 0;
       return;
@@ -2935,18 +2958,19 @@ class Game {
       const z = car.z - Math.cos(angle) * travel / steps;
       const shape = { kind: 'aabb', halfW: obstacle.halfW, halfH: obstacle.halfH, angle, zOff: 0 };
       if (this.world.checkCollisionShape(x, z, shape)) {
-        if (Math.abs(car.speed) > 8) this.audio.cue('trapHit', this._soundOffset(car, car.z));
+        const impactSpeed = Math.abs(car.speed);
+        if (impactSpeed > 4) this._damageCar(car, Math.round((impactSpeed - 4) * 1.8));
         car.speed = 0;
         break;
       }
       const frame = driveCarFrame(car.driveSheet, angle);
       Object.assign(obstacle, { x, z, angle });
-      Object.assign(car, { x, z, angle, image: frame.image, stackHalfDepth: frame.depth * TILE / 32 });
+      Object.assign(car, { x, z, angle, driveFrame: frame, image: frame.image, stackHalfDepth: frame.depth * TILE / 32 });
       distance += Math.abs(travel / steps);
       this._checkCarImpacts(car, time);
     }
     this.world.addDynamicObstacle(obstacle);
-    car.fuel = Math.max(0, car.fuel - distance * 0.12);
+    car.fuel = Math.max(0, car.fuel - distance * 0.028);
     this.player.x = car.x;
     this.player.z = car.z;
     this.player.angle = car.angle + Math.PI;
@@ -2967,6 +2991,56 @@ class Game {
       if (++blockers === 3) return true;
     }
     return false;
+  }
+
+  _damageCar(car, damage) {
+    if (car.health <= 0 || damage <= 0) return false;
+    car.health = Math.max(0, car.health - damage);
+    const time = performance.now() / 1000;
+    if (time >= (car.nextHitSound ?? 0)) {
+      const impact = Math.min(damage / 36, 1);
+      this.audio.cue('carHit', this._soundOffset(car, car.z), 0.22 + 0.95 * impact ** 2);
+      car.nextHitSound = time + 0.09;
+    }
+    if (car.health === 0) {
+      car.blastCountdown = 5;
+      car.braking = false;
+      car.reversing = false;
+      if (this.drivenCar === car) this.audio.carEngine();
+    }
+    return true;
+  }
+
+  _updateCarDamage(dt, time) {
+    for (const car of this.world.driveCars ?? []) {
+      if (car.health >= car.maxHealth * 0.25 || car.exploded) continue;
+      const hood = { x: car.x - Math.sin(car.angle) * car.obstacle.halfH * 0.7,
+        z: car.z - Math.cos(car.angle) * car.obstacle.halfH * 0.7 };
+      if (time >= (car.nextSmoke ?? 0)) {
+        this.particles.push(...createRobotSmoke(hood.x, hood.z, 0.4));
+        if (!car.health) this.particles.push(...createRobotFire(hood.x, hood.z, 0.45));
+        car.nextSmoke = time + (car.health ? 0.24 : 0.08);
+      }
+      if (car.health) continue;
+      car.blastCountdown -= dt;
+      if (car.blastCountdown > 0) continue;
+      car.exploded = true;
+      const radius = TILE * 3;
+      const blocked = (x, z, nx, nz, ignoreObstacle = car.obstacle) => this.world.segmentBlocked(
+        x, z, nx, nz, 0.1, false, null, { solidTrace: true, ignoreObstacle },
+      );
+      this._startExplosionShake(car, time);
+      this.audio.explosion(this._soundOffset(car, car.z));
+      for (let i = 0; i < 6; i++) this.particles.push(...createExplosion(car.x, car.z));
+      this.particles.push(...createRobotSmoke(car.x, car.z, 1.8));
+      this._damagePlayerFromThrowable(car, radius, 150, time, blocked);
+      for (const npc of [...this.robots]) {
+        const z = npcCollisionZ(npc);
+        if (npc.alive && Math.hypot(npc.x - car.x, z - car.z) < radius && !blocked(car.x, car.z, npc.x, z)) {
+          this._damageRobot(npc, 150, car.x, car.z);
+        }
+      }
+    }
   }
 
   _checkCarImpacts(car, time) {
@@ -2994,7 +3068,9 @@ class Game {
     const player = this.player;
     const item = player.itemSlots[index];
     if (item?.kind !== 'material' || item.key !== 'fuel' || !player.isItemSlotUnlocked(index)) return false;
-    const car = this.drivenCar ?? this.world.driveCars?.find(prop => Math.hypot(prop.x - player.x, prop.z - player.z) <= 5);
+    const car = this.drivenCar?.health > 0 ? this.drivenCar : this.world.driveCars?.find(
+      prop => prop.health > 0 && Math.hypot(prop.x - player.x, prop.z - player.z) <= 5,
+    );
     if (!car || car.fuel >= 100) {
       this.items.setPickupMsg(car ? 'Fuel tank is full.' : 'Move closer to a car.', { error: true });
       return false;
@@ -3271,6 +3347,16 @@ class Game {
     const halfArc = melee.arc / 2;
     const aim = this.player.angle;
     let hitAny = false;
+    const x = this.player.x;
+    const z = entityFeetZ(this.player);
+    for (const offset of [-halfArc * 0.7, 0, halfArc * 0.7]) {
+      const angle = aim + offset;
+      const car = this._carOnStrike(x, z, x + Math.sin(angle) * range, z + Math.cos(angle) * range);
+      if (car) {
+        hitAny = this._damageCar(car, dmg);
+        break;
+      }
+    }
 
     for (const robot of [...this.robots]) {
       if (!robot.alive) continue;
@@ -3309,8 +3395,38 @@ class Game {
     }
   }
 
-  _onBulletHit(bullet,dt=1/60) {
-    const time = performance.now() / 1000;
+  _carOnStrike(x, z, nx, nz) {
+    let first = null;
+    let earliest = 1;
+    for (const car of this.world.driveCars ?? []) {
+      const hits = (t) => this.world.segmentBlocked(x, z, x + (nx - x) * t, z + (nz - z) * t,
+        0.15, false, null, { solidTrace: true, onlyObstacle: car.obstacle });
+      if (!hits(earliest)) continue;
+      let low = 0;
+      let high = earliest;
+      for (let i = 0; i < 7; i++) {
+        const mid = (low + high) / 2;
+        if (hits(mid)) high = mid;
+        else low = mid;
+      }
+      first = car;
+      earliest = high;
+    }
+    const blocked = first && this.world.segmentBlocked(x, z, x + (nx - x) * earliest, z + (nz - z) * earliest,
+      0.15, false, null, { solidTrace: true, ignoreObstacle: first.obstacle });
+    return blocked ? null : first;
+  }
+
+  _onBulletHit(bullet, dt = 1/60, time = performance.now() / 1000) {
+    const car = this._carOnStrike(bullet.x, bullet.z, bullet.x + bullet.vx * dt, bullet.z + bullet.vz * dt);
+    if (car) {
+      bullet.active = false;
+      if (this._damageCar(car, bullet.damage)) {
+        this.particles.push(...createRobotHitSparks(bullet.x, bullet.z, bullet.x - bullet.vx * dt,
+          bullet.z - bullet.vz * dt, bullet.damage));
+      }
+      return;
+    }
     for(const tool of this.placedTools??[]){
       if(tool.done||tool.key!=='gas_bottle')continue;
       if(segmentDistance(tool.x,tool.z,bullet.x,bullet.z,bullet.x+bullet.vx*dt,bullet.z+bullet.vz*dt)>0.65)continue;
@@ -3887,17 +4003,27 @@ class Game {
         if (!actor.alive || !(actor.burn?.until > drawTime) || !inView(actor.x, actor.z, TILE * 2)) continue;
         fires.push({ x: actor.x, z: npcCollisionZ(actor), radius: 34, strength: 0.72, lift: 8 });
       }
-      const car = this.drivenCar;
-      if (car?.braking) {
-        const scale = tilePx / 16;
-        const rear = 11 * scale / PPU;
+      for (const wreck of this.world.driveCars ?? []) {
+        if (wreck.health !== 0 || wreck.exploded || !inView(wreck.x, wreck.z, TILE * 3)) continue;
+        const front = wreck.obstacle.halfH * 0.7;
         fires.push({
-          x: car.x + Math.sin(car.angle) * rear,
-          z: car.z + Math.cos(car.angle) * rear,
+          x: wreck.x - Math.sin(wreck.angle) * front,
+          z: wreck.z - Math.cos(wreck.angle) * front,
+          radius: 32, strength: 0.76, lift: 6,
+        });
+      }
+      const car = this.drivenCar;
+      if (car?.braking || car?.reversing) {
+        const scale = tilePx / 16;
+        const rear = 14 * scale / PPU;
+        const angle = car.driveFrame.heading;
+        fires.push({
+          x: car.x + Math.sin(angle) * rear,
+          z: car.z + Math.cos(angle) * rear,
           radius: 9 * scale,
           lift: 3 * scale,
           strength: 0.85,
-          tint: '255, 24, 24',
+          tint: car.braking ? '255, 24, 24' : '235, 239, 255',
         });
       }
     }
@@ -3966,31 +4092,81 @@ class Game {
       ctx.restore();
     };
     const brightParticles = [];
+    const carGrassMasks = [];
     for (const car of this.world.driveCars ?? []) {
       if (!inView(car.x, car.z, TILE * 3)) continue;
       const point = worldToScreen(car.x, car.z);
       const scale = tilePx / 16;
-      if (drawContactShadows) characterShadows.push({ x: point.x, feetY: point.y,
-        rx: car.obstacle.halfW * PPU, ry: car.stackHalfDepth * PPU });
-      drawList.push({ z: car.z + car.stackHalfDepth, sortBias: SORT_ENTITY,
-        bakedShade: bakedShade(car.x, car.z),
-        draw: () => {
-          ctx.drawImage(car.image, point.x - car.image.width * scale / 2,
-            point.y + car.stackHalfDepth * PPU - car.image.height * scale,
-            car.image.width * scale, car.image.height * scale);
-          if (!car.braking) return;
-          const sin = Math.sin(car.angle);
-          const cos = Math.cos(car.angle);
-          for (const side of [-4, 4]) {
-            const x = Math.round(point.x + (sin * 11 + cos * side) * scale);
-            const y = Math.round(point.y + (cos * 11 - sin * side - 3) * scale);
-            ctx.fillStyle = '#ff2929';
-            ctx.fillRect(x - scale, y - scale, 2 * scale, 2 * scale);
-            ctx.fillStyle = '#ff9990';
-            ctx.fillRect(x, y - scale, scale, scale);
+      if (drawContactShadows) {
+        const shadow = car.driveFrame.shadow;
+        ctx.save();
+        ctx.globalAlpha = 0.3;
+        ctx.drawImage(shadow, Math.round(point.x - car.image.width * scale / 2),
+          Math.round(point.y - car.stackHalfDepth * PPU), shadow.width * scale, shadow.height * scale);
+        ctx.restore();
+      }
+      const left = point.x - car.image.width * scale / 2;
+      const top = point.y + car.stackHalfDepth * PPU - car.image.height * scale;
+      carGrassMasks.push({ image: car.image, left, top, width: car.image.width * scale, height: car.image.height * scale });
+      const heading = car.driveFrame.heading;
+      const sin = Math.sin(heading);
+      const cos = Math.cos(heading);
+      const sliceWidth = Math.abs(sin * cos) < 1e-6 ? car.image.width : 1;
+      const carShade = bakedShade(car.x, car.z);
+      const bitmap = car.exploded ? driveCarWreckBitmap(car.image) : car.image;
+      // Each visible column sorts at its own ground depth on diagonals.
+      for (let column = 0; column < car.image.width; column += sliceWidth) {
+        const worldX = car.x + (column + sliceWidth / 2 - car.image.width / 2) * scale / PPU;
+        const entry = { z: driveCarSortZ(car, worldX), sortBias: SORT_ENTITY, bakedShade: carShade,
+          car, firstColumn: column, lastColumn: column + sliceWidth };
+        entry.draw = () => {
+          const first = entry.firstColumn;
+          const width = entry.lastColumn - first;
+          const x0 = left + first * scale;
+          const x1 = x0 + width * scale;
+          ctx.drawImage(bitmap, first, 0, width, bitmap.height, x0, top, width * scale, bitmap.height * scale);
+          if (!night || (!car.braking && !car.reversing)) return;
+          for (const side of [-5, 5]) {
+            const x = Math.round(point.x + (sin * 14 + cos * side) * scale);
+            const y = Math.round(point.y + (cos * 14 - sin * side - 3) * scale);
+            const start = Math.max(x0, x - scale);
+            const end = Math.min(x1, x + scale);
+            if (start >= end) continue;
+            ctx.fillStyle = car.braking ? '#ff2929' : '#cbd6ff';
+            ctx.fillRect(start, y - scale, end - start, 2 * scale);
+            ctx.fillStyle = car.braking ? '#ff9990' : '#fffdf0';
+            const highlight = Math.max(start, x);
+            if (highlight < end) ctx.fillRect(highlight, y - scale, end - highlight, scale);
           }
-        } });
+        };
+        drawList.push(entry);
+      }
     }
+    const drawLowFoliage = (x, y, width, height, draw) => {
+      const masks = carGrassMasks.filter(mask =>
+        x < mask.left + mask.width && x + width > mask.left
+        && y < mask.top + mask.height && y + height > mask.top);
+      if (!masks.length) {
+        draw(ctx);
+        return;
+      }
+      const left = Math.floor(x);
+      const top = Math.floor(y);
+      const w = Math.ceil(x + width) - left;
+      const h = Math.ceil(y + height) - top;
+      const layer = this._carFoliageLayer ??= document.createElement('canvas');
+      if (layer.width < w) layer.width = w;
+      if (layer.height < h) layer.height = h;
+      const target = layer.getContext('2d');
+      target.setTransform(1, 0, 0, 1, -left, -top);
+      target.clearRect(left, top, w, h);
+      target.imageSmoothingEnabled = false;
+      draw(target);
+      target.globalCompositeOperation = 'destination-out';
+      for (const mask of masks) target.drawImage(mask.image, mask.left, mask.top, mask.width, mask.height);
+      target.globalCompositeOperation = 'source-over';
+      ctx.drawImage(layer, 0, 0, w, h, left, top, w, h);
+    };
     for (const prop of visibleProps) {
       if (prop.driveSheet) continue;
       if (!inView(prop.x, prop.z, TILE * (prop.tree ? 4 : 2))) continue;
@@ -4026,8 +4202,9 @@ class Game {
         else drawList.push({ z: prop.z + TILE / 2, sortBias: SORT_WALL_FRONT + 0.05 + prop.plane * 0.01, draw });
         continue;
       }
-      const z = prop.ySort === false ? -Infinity : prop.z + (prop.stackHalfDepth ?? TILE / 2);
       const doorMat = /\/doors\/mat_/i.test(prop.asset);
+      const lowFoliage = /\/fol+iage_(?:bush|grass_tall)[^/]*\.png$/i.test(prop.asset);
+      const z = prop.ySort === false ? -Infinity : prop.z + (prop.stackHalfDepth ?? TILE / 2);
       drawList.push({
         z,
         sortBias: (doorMat ? SORT_ENTITY - 1 : SORT_WALL_FRONT) + prop.plane * 0.01,
@@ -4046,11 +4223,16 @@ class Game {
             const fade = this._treeFadeAlpha.get(prop)?.alpha ?? 1;
             const previousAlpha = ctx.globalAlpha;
             if (fade < 1) ctx.globalAlpha *= fade;
-            ctx.drawImage(image, left, top, width, height);
+            const drawImage = (bitmap) => {
+              const draw = target => target.drawImage(bitmap, left, top, width, height);
+              if (lowFoliage) drawLowFoliage(left, top, width, height, draw);
+              else draw(ctx);
+            };
+            drawImage(image);
             if (prop.ySort) {
               const bottomZ = prop.z + (top + height - p.y) / PPU;
               shadeSpriteAcrossRoom(prop.x, bottomZ, () => {
-                ctx.drawImage(this.sprites.getBakedShadeBitmap(ctx, prop.image), left, top, width, height);
+                drawImage(this.sprites.getBakedShadeBitmap(ctx, prop.image));
               });
             }
             if (fade < 1) ctx.globalAlpha = previousAlpha;
@@ -4104,7 +4286,11 @@ class Game {
           } else {
             const drawX = s.x - size * 0.5;
             const drawY = s.y - size;
-            this.sprites.drawTile(ctx, f.sprite, drawX, drawY, size, tint, f.flipX ?? false);
+            const draw = target => this.sprites.drawTile(target, f.sprite, drawX, drawY, size, tint, f.flipX ?? false);
+            if (f.kind === 'bush' || f.kind === 'bush2' || f.kind === 'grass_tall' || f.kind === 'grass_tall2') {
+              drawLowFoliage(drawX, drawY, size, size, draw);
+            }
+            else draw(ctx);
           }
           if (fadeAlpha < 1) ctx.globalAlpha = prevAlpha;
         },
@@ -4441,6 +4627,19 @@ class Game {
       });
     }
     drawList.sort((a, b) => (a.z - b.z) || ((a.sortBias ?? 0) - (b.sortBias ?? 0)));
+    // Adjacent columns can share a draw call until another sprite separates them in depth.
+    let write = 0;
+    for (const entry of drawList) {
+      const previous = drawList[write - 1];
+      if (entry.car && previous?.car === entry.car
+        && (previous.lastColumn === entry.firstColumn || entry.lastColumn === previous.firstColumn)) {
+        previous.firstColumn = Math.min(previous.firstColumn, entry.firstColumn);
+        previous.lastColumn = Math.max(previous.lastColumn, entry.lastColumn);
+      } else {
+        drawList[write++] = entry;
+      }
+    }
+    drawList.length = write;
     // Group consecutive props while keeping their depth relative to walls and entities.
     const sceneContext = ctx;
     const casterBySource = this._shadowCasters;
@@ -4559,9 +4758,14 @@ class Game {
         grass.imageSmoothingEnabled = false;
         for (const entry of edgeGrassDraws) grass.drawImage(entry.image, entry.x, entry.y, entry.width, entry.height);
         grass.globalCompositeOperation = 'destination-out';
-        const player = this._entityToScreen(playerX, playerZ);
-        this.sprites.draw(grass, playerSheet, player.x, player.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
-        drawPlayerHand(grass);
+        for (const car of carGrassMasks) {
+          grass.drawImage(car.image, car.left, car.top, car.width, car.height);
+        }
+        if (!this.drivenCar) {
+          const player = this._entityToScreen(playerX, playerZ);
+          this.sprites.draw(grass, playerSheet, player.x, player.y + playerBounce, SPRITE_PLAYER, 0, playerFlip, 'center', 0, playerAnim, true);
+          drawPlayerHand(grass);
+        }
         grass.globalCompositeOperation = 'source-over';
         ctx.drawImage(layer, 0, 0, width, height, x / scale, y / scale, width / scale, height / scale);
       }
@@ -5033,10 +5237,15 @@ class Game {
     const fuelCar = this.drivenCar ?? this._nearbyDriveCar();
     const fuelHud = this._fuelHud ??= document.getElementById('car-fuel');
     fuelHud.hidden = !fuelCar;
+    const condition = this._carHealthHud ??= document.getElementById('car-condition');
+    condition.hidden = !fuelCar;
     if (fuelCar) {
       const fuel = Math.ceil(fuelCar.fuel);
       fuelHud.querySelector('progress').value = fuel;
       this._setPixelText(fuelHud.querySelector('span'), fuel + '%', PIXEL_TEXT_SCALE_SM);
+      const health = Math.ceil(fuelCar.health / fuelCar.maxHealth * 100);
+      condition.querySelector('progress').value = health;
+      this._setPixelText(condition.querySelector('span'), 'Car ' + health + '%', PIXEL_TEXT_SCALE_SM);
     }
     const carAction = this.drivenCar ? 'Exit car' : this._nearbyDriveCar() ? 'Drive car' : null;
     const mobileAction = carAction ? ['open_door', carAction] : canCallHatch ? ['pick_up', 'Call extract']
