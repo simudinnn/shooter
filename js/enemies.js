@@ -334,9 +334,10 @@ export class Robot {
       if (other === this || !other.alive || other.emerging) continue;
       const dx = this.x - other.x;
       const dz = this.z - other.z;
-      const dist = Math.hypot(dx, dz);
       const minDist = (this.radius + other.radius) * 0.72;
-      if (dist >= minDist || dist < 1e-5) continue;
+      const distanceSquared = dx * dx + dz * dz;
+      if (distanceSquared >= minDist * minDist || distanceSquared < 1e-10) continue;
+      const dist = Math.sqrt(distanceSquared);
       const push = ((minDist - dist) / dist) * 0.45;
       const position = world.moveAxisShape(this.x, this.z, dx * push, dz * push, shape, moveOpts);
       this.x = position.x;
@@ -373,9 +374,9 @@ export class Robot {
     const direct = isZombieType(this.type) ? this._directHuntTarget === player && this.searchPhase !== 'investigate'
       : this.type === 'raider' && !world.segmentBlocked(this.x, entityFeetZ(this), targetFeet.x, targetFeet.z,
         this.getMoveCollider().radius, false, null, { solidTrace: true });
-    const doorGoal = direct ? (approachGoal ?? { x: player.x, z: player.z, kind: 'target' })
+    const doorGoal = approachGoal ?? (direct ? { x: player.x, z: player.z, kind: 'target' }
       : isZombieType(this.type) ? this._doorGoal
-      : this.type === 'raider' && world.raidMap ? getDoorPursuitGoal(this, targetFeet, world, buildings, time, 1) : null;
+      : this.type === 'raider' && world.raidMap ? getDoorPursuitGoal(this, targetFeet, world, buildings, time, 1) : null);
     const nav = updateChaseNav(this, player, world, buildings, time, dt,doorGoal);
     if (nav.forget) {
       resetNavPlan(ensureNavState(this));
@@ -639,6 +640,17 @@ export class Robot {
     const chaseRange = 58 * (player.getStealthMult?.() ?? 1);
     const detectRange = getEnemyDetectRange(this, player, this.detectRange ?? SPIDER_DETECT_RANGE);
     const hasSight = canEnemySeePlayer(this, player, world, buildings, detectRange);
+    if (this.exitedCarPosition) {
+      const car = this.exitedCarPosition;
+      this.exitedCarPosition = null;
+      if (hasSight) {
+        this.spotTimer = this.reactionDelay;
+      } else {
+        this.wanderPhase = 'moving';
+        this.wanderTimer = 2 + Math.random() * 1.5;
+        this.wanderAngle = Math.atan2(this.x - car.x, this.z - car.z) + (Math.random() - 0.5) * 0.6;
+      }
+    }
     updateEnemySpotTimer(this, hasSight, dt);
     const canSee = hasSight && (!isZombieType(this.type) || isEnemySpotted(this));
     updateEnemyLastKnown(this, player, canSee || Boolean(engineObstacle));
@@ -684,17 +696,13 @@ export class Robot {
         : Math.atan2(dx, dz);
 
       const carGoal = engineObstacle && this._carApproachGoal(engineObstacle);
-      const canHitCar = isZombieType(this.type) && direct && carGoal
-        && (this.carAttackCooldown ?? 0) <= time
-        && Math.hypot(carGoal.x - this.x, carGoal.z - this.z) <= 0.55;
-      if (this.meleeCooldown <= 0 && (canHitCar || (!engineObstacle &&
+      if (!engineObstacle && this.meleeCooldown <= 0 &&
         canSee
         && dist < this.meleeRange + player.radius
-        && canMeleeTarget(world, this.x, this.z, player.x, player.z)
-      ))) {
+        && canMeleeTarget(world, this, player)
+      ) {
         const hit = onMeleeHit(this);
         this.meleeCooldown = this.attackRate;
-        if (canHitCar && hit) this.carAttackCooldown = time + 2.2;
         if (isZombieType(this.type) && hit) {
           this.zombieHitPause = 0.2;
           this.moving = false;
@@ -706,8 +714,9 @@ export class Robot {
         this.zombieRunning = true;
         this.speed = this.zombieRunSpeed;
       }
-      moving = engineObstacle
-        ? this._chaseMove(dt, player, world, robots, buildings, time, carGoal)
+      const detour = !direct && canSee && !engineObstacle && this._getCarDetour(player, world, time);
+      moving = engineObstacle || detour
+        ? this._chaseMove(dt, player, world, robots, buildings, time, detour || (direct ? carGoal : null))
         : this._updateHuntMove(dt, player, world, robots, buildings, time, dx, dz);
     } else if (!this.chasing) {
       moving = this._updateWander(dt, world, player, robots, 0.45);
@@ -732,6 +741,47 @@ export class Robot {
       z: car.z + (-side * sin + along * cos) / scale - shape.zOff,
       kind: 'target',
     };
+  }
+
+  _getCarDetour(player, world, time) {
+    const { radius, zOff } = this.getMoveCollider();
+    const start = { x: this.x, z: this.z + zOff };
+    const goal = { x: player.x, z: entityFeetZ(player) };
+    const blocked = (a, b, onlyObstacle) => world.segmentBlocked(a.x, a.z, b.x, b.z,
+      radius, false, null, { solidTrace: true, onlyObstacle });
+    const car = (world.driveCars ?? []).find(({ obstacle }) => blocked(start, goal, obstacle));
+    if (!car) return null;
+    const cached = this._carDetour;
+    if (cached?.car === car && time < cached.until && Math.hypot(goal.x - cached.x, goal.z - cached.z) < 1
+      && cached.angle === car.angle && Math.hypot(cached.carX - car.x, cached.carZ - car.z) < 0.2
+      && (!cached.point || Math.hypot(cached.point.x - this.x, cached.point.z - this.z) > 0.4)) {
+      return cached.point;
+    }
+    const { halfW, halfH, angle } = car.obstacle;
+    const sin = Math.sin(angle), cos = Math.cos(angle);
+    const pad = radius + 0.55;
+    const points = [start, goal, ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([side, end]) => ({
+      x: car.x + side * (halfW + pad) * cos + end * (halfH + pad) * sin,
+      z: car.z - side * (halfW + pad) * sin + end * (halfH + pad) * cos,
+    }))];
+    const costs = [0, Infinity, Infinity, Infinity, Infinity, Infinity];
+    const first = [];
+    const open = new Set(points.keys());
+    while (open.size) {
+      const i = [...open].reduce((best, index) => costs[index] < costs[best] ? index : best);
+      if (!Number.isFinite(costs[i]) || i === 1) break;
+      open.delete(i);
+      for (const j of open) {
+        const cost = costs[i] + Math.hypot(points[i].x - points[j].x, points[i].z - points[j].z);
+        if (cost >= costs[j] || blocked(points[i], points[j])) continue;
+        costs[j] = cost;
+        first[j] = i === 0 ? points[j] : first[i];
+      }
+    }
+    const next = first[1];
+    const point = next && { x: next.x, z: next.z - zOff, kind: 'target' };
+    this._carDetour = { car, carX: car.x, carZ: car.z, angle: car.angle, x: goal.x, z: goal.z, point, until: time + 0.23 };
+    return point;
   }
 
   static findSpawnPoint(world, existing, minPlayerDist = 14, player = null) {
@@ -939,7 +989,7 @@ export class Scout extends Robot {
         if (
           moving
           && this.meleeCooldown <= 0
-          && canMeleeTarget(world, this.x, this.z, player.x, player.z)
+          && canMeleeTarget(world, this, player)
         ) {
           onMeleeHit(this);
           this.meleeCooldown = this.attackRate;

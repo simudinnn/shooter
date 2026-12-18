@@ -2,6 +2,7 @@ const DEPTH = 18;
 
 export const PARKED_CAR_SHEET = 'assets/buildings/stacks/parked_car.png';
 export const DRIVE_CAR_SHEET = 'assets/buildings/stacks/car.png';
+export const DRIVE_CAR_WRECK_SHEET = 'assets/buildings/stacks/car_explode.png';
 export const PARKED_CAR_BRUSHES = [PARKED_CAR_SHEET,
   ...[90, 180, 270].map(degrees => PARKED_CAR_SHEET + '#' + degrees)];
 
@@ -59,19 +60,9 @@ export const DRIVE_WIDTH = 16;
 const DRIVE_LAYERS = 10;
 const DRIVE_ANGLES = 64;
 const driveCache = new WeakMap();
-const wreckCache = new WeakMap();
-
-export function driveCarWreckBitmap(image) {
-  let wreck = wreckCache.get(image);
-  if (wreck) return wreck;
-  wreck = document.createElement('canvas');
-  wreck.width = image.width;
-  wreck.height = image.height;
-  const ctx = wreck.getContext('2d');
-  ctx.filter = 'brightness(0.45) saturate(0.25)';
-  ctx.drawImage(image, 0, 0);
-  wreckCache.set(image, wreck);
-  return wreck;
+export function driveCarBlastLift(elapsed) {
+  const progress = elapsed / 0.42;
+  return progress > 0 && progress < 1 ? 17 * 4 * progress * (1 - progress) : 0;
 }
 
 export function isDriveCarSheet(sheet) {
@@ -116,8 +107,8 @@ export function driveCarFrame(sheet, angle) {
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingEnabled = false;
   const shadow = document.createElement('canvas');
-  shadow.width = width + layers;
-  shadow.height = depth + layers;
+  shadow.width = width + Math.ceil(layers / 2);
+  shadow.height = depth + Math.ceil(layers / 2);
   const shade = shadow.getContext('2d');
   shade.imageSmoothingEnabled = false;
   for (let layer = 0; layer < layers; layer++) {
@@ -125,7 +116,8 @@ export function driveCarFrame(sheet, angle) {
     ctx.rotate(spriteAngle);
     ctx.drawImage(sheet, 0, layer * DRIVE_WIDTH, DRIVE_DEPTH, DRIVE_WIDTH,
       -DRIVE_DEPTH / 2, -DRIVE_WIDTH / 2, DRIVE_DEPTH, DRIVE_WIDTH);
-    const offset = layer + 1;
+    if (layer % 2 !== 0) continue;
+    const offset = layer / 2 + 1;
     shade.setTransform(1, 0, 0, 1, width / 2 + offset, depth / 2 + offset);
     shade.rotate(spriteAngle);
     shade.drawImage(sheet, 0, layer * DRIVE_WIDTH, DRIVE_DEPTH, DRIVE_WIDTH,

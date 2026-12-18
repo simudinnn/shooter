@@ -1192,6 +1192,7 @@ export function resetNavPlan(nav) {
   if (!nav) return;
   nav.stuckTime = 0;
   nav.goalKey = null;
+  nav.chaseProbe = null;
   clearAstarPlan(nav);
 }
 
@@ -1375,33 +1376,50 @@ export function getDoorPursuitGoal(robot,target,world,buildings,time,chance=0.15
 export function updateChaseNav(robot, player, world, buildings, time, dt = 1 / 60, goalOverride = null) {
   const nav = ensureNavState(robot);
   const goal = goalOverride ?? getMindGoal(robot, player, buildings, world);
-  const shape = robot.getMoveCollider();
   const dx = goal.x - robot.x;
   const dz = goal.z - robot.z;
   const distance = Math.hypot(dx, dz);
   const heading = Math.atan2(dx, dz);
-  const reach = Math.min(distance, TILE * 1.15);
+  const escaping = (nav.idleTime ?? 0) > 0.25;
   const nearOpening = goal.kind.startsWith('door-') || robot.enteringBuilding;
+  const probe = nav.chaseProbe;
+  // Steering updates every frame; expensive route probes get reused briefly.
+  if (probe && probe.world === world && probe.kind === goal.kind && probe.escaping === escaping
+    && probe.nearOpening === nearOpening && time < probe.until
+    && (goal.x - probe.goalX) ** 2 + (goal.z - probe.goalZ) ** 2 < 0.64
+    && (robot.x - probe.x) ** 2 + (robot.z - probe.z) ** 2 < 0.64) {
+    const angle = probe.direct ? heading : probe.angle;
+    return {
+      dirX: distance > 0.03 && angle != null ? Math.sin(angle) : 0,
+      dirZ: distance > 0.03 && angle != null ? Math.cos(angle) : 0,
+      forget: false, goalX: goal.x, goalZ: goal.z,
+    };
+  }
+  const shape = robot.getMoveCollider();
+  const reach = Math.min(distance, TILE * 1.15);
   const clearance = !nearOpening && shape.kind === 'circle'
     ? { ...shape, radius: shape.radius + TILE / 16 } : shape;
+  const collision = world.createShapeCollisionProbe(robot.x, robot.z, Math.max(reach, TILE * 0.65), clearance, buildings);
   const clear = (angle, length, collider = clearance) => {
     const vx = Math.sin(angle) * length;
     const vz = Math.cos(angle) * length;
     for (const fraction of [0.25, 0.5, 0.75, 1]) {
-      if (world.checkCollisionShape(robot.x + vx * fraction, robot.z + vz * fraction,
-        collider, false, { buildings })) return false;
+      if (collision(robot.x + vx * fraction, robot.z + vz * fraction, collider)) return false;
     }
     return true;
   };
-  const result = (angle) => ({
-    dirX: distance > 0.03 ? Math.sin(angle) : 0,
-    dirZ: distance > 0.03 ? Math.cos(angle) : 0,
-    forget: false, goalX: goal.x, goalZ: goal.z,
-  });
-  const escaping = (nav.idleTime ?? 0) > 0.25;
+  const result = (angle, direct = false) => {
+    nav.chaseProbe = { world, kind: goal.kind, escaping, nearOpening, angle, direct,
+      x: robot.x, z: robot.z, goalX: goal.x, goalZ: goal.z, until: time + 0.045 + Math.random() * 0.018 };
+    return {
+      dirX: distance > 0.03 && angle != null ? Math.sin(angle) : 0,
+      dirZ: distance > 0.03 && angle != null ? Math.cos(angle) : 0,
+      forget: false, goalX: goal.x, goalZ: goal.z,
+    };
+  };
   if ((!escaping || nearOpening) && clear(heading, reach)) {
     nav.detourSide = 0;
-    return result(heading);
+    return result(heading, true);
   }
   const side = nav.detourSide || 1;
   const offsets = escaping ? [Math.PI / 2, Math.PI * 2 / 3, Math.PI * 5 / 6, Math.PI] 
@@ -1419,7 +1437,7 @@ export function updateChaseNav(robot, player, world, buildings, time, dt = 1 / 6
     const angle = heading + offset;
     if (clear(angle, Math.min(reach, TILE * 0.28), shape)) return result(angle);
   }
-  return { ...result(heading), dirX: 0, dirZ: 0 };
+  return result(null);
 }
 
 export function noteChaseMoveResult(robot, moved, dt) {
@@ -1443,6 +1461,8 @@ export function noteChaseMoveResult(robot, moved, dt) {
   nav.idleTime = moved ? 0 : (nav.idleTime ?? 0) + dt;
 }
 
-export function canMeleeTarget(world, ax, az, tx, tz) {
-  return !world.segmentBlocked(ax, az, tx, tz, 0.16, false);
+export function canMeleeTarget(world, attacker, target, ignoreObstacle = null) {
+  const az = attacker.z + (attacker.getMoveCollider().zOff ?? 0);
+  const tz = target.z + (target.getMoveCollider().zOff ?? 0);
+  return !world.segmentBlocked(attacker.x, az, target.x, tz, 0.16, false, null, { solidTrace: true, ignoreObstacle });
 }

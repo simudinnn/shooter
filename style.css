@@ -40,6 +40,8 @@ canvas {
   --hud-lg: 32px;
   --hud-xl: 32px;
   --mobile-gutter: 18px;
+  --mobile-action-button-size: 48px;
+  --mobile-control-right: max(var(--mobile-gutter), env(safe-area-inset-right, 0px));
   --ui-panel-slice: 2;
   --ui-panel-border: 10px;
   --ui-btn-slice: 2;
@@ -644,6 +646,8 @@ body.game-active.mobile-ui #hud-time {
   line-height: 1.2;
 }
 
+body.game-active.mobile-ui #ammo-reserve { margin-inline-start: 5px; }
+
 #ammo-icon {
   width: 32px;
   height: 32px;
@@ -656,16 +660,8 @@ body.game-active.mobile-ui #hud-time {
   display: none;
 }
 
-.ammo-sep {
-  flex: 0 0 auto;
-}
-
 #ammo-current.ammo-low .inv-pixel-text-img {
   filter: brightness(1.2) sepia(1) hue-rotate(-45deg) saturate(6);
-}
-
-#ammo-reserve.ammo-low .inv-pixel-text-img {
-  filter: brightness(0.75) saturate(0.4);
 }
 
 #reload-indicator:not(.hidden) { display: flex; align-items: center; gap: 6px; }
@@ -2222,7 +2218,7 @@ body.game-active #game-canvas {
 
 body.game-active.mobile-ui #mobile-bottom-bar {
   padding-left: max(var(--mobile-gutter), env(safe-area-inset-left, 0px));
-  padding-right: max(var(--mobile-gutter), env(safe-area-inset-right, 0px));
+  padding-right: var(--mobile-control-right);
   padding-bottom: max(var(--mobile-gutter), env(safe-area-inset-bottom, 0px));
 }
 
@@ -2502,10 +2498,10 @@ body.game-active.mobile-ui .joystick-knob {
 
 body.game-active.mobile-ui #weapon-panel {
   bottom: max(
-    calc(var(--mobile-action-stack) + var(--mobile-gutter) + 8px),
-    calc(env(safe-area-inset-bottom, 0px) + var(--mobile-action-stack))
+    calc(var(--mobile-action-stack) + var(--mobile-gutter) + 62px),
+    calc(env(safe-area-inset-bottom, 0px) + var(--mobile-action-stack) + 62px)
   );
-  right: max(var(--mobile-gutter), env(safe-area-inset-right, 0px));
+  right: var(--mobile-control-right);
   z-index: 55;
 }
 
@@ -5693,8 +5689,15 @@ body.game-active.mobile-ui #mobile-actions {
   pointer-events: none;
 }
 body.game-active.mobile-ui #mobile-actions > button { justify-self: end; }
+body.game-active.mobile-ui #mobile-actions > :is(#mb-inventory, #mb-interact) {
+  grid-row: 1;
+  margin-bottom: 25px;
+}
+body.game-active.mobile-ui #mobile-actions > #mb-interact { grid-column: 2; }
+body.game-active.mobile-ui #mobile-actions > #mb-inventory { grid-column: 3; }
 body.game-active.mobile-ui .mobile-fire-cluster {
   grid-column: 1 / -1;
+  grid-row: 2;
   gap: clamp(7px, 2vw, 14px);
 }
 body.game-active.mobile-ui #mobile-controls #mb-fire {
@@ -5728,8 +5731,9 @@ body.game-active.mobile-ui #health-panel {
   width: min(168px, calc(100dvw - var(--mobile-pause-size) - var(--mobile-gutter) * 3 - 18px));
 }
 body.game-active.mobile-ui #mobile-actions > .mb-btn {
-  width: 48px;
-  height: 48px;
+  box-sizing: border-box;
+  width: var(--mobile-action-button-size);
+  height: var(--mobile-action-button-size);
 }
 body.game-active.mobile-ui #mobile-controls .mb-fire.ui-slice-button {
   width: clamp(58px, 16vw, 82px);
@@ -5766,6 +5770,33 @@ body.game-active.mobile-ui #mobile-controls button::after {
 }
 body.game-active.mobile-ui #mobile-controls #mb-interact {
   animation: none;
+}
+#mobile-drive-pedals { display: none; }
+body.game-active.mobile-ui #mobile-controls.is-driving #mobile-drive-pedals {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+body.game-active.mobile-ui #mobile-controls.is-driving :is(#mobile-aim, #mb-fire, #mb-reload) {
+  display: none;
+}
+#mobile-drive-pedals button {
+  width: clamp(64px, 16.5dvh, 84px);
+  height: clamp(64px, 16.5dvh, 84px);
+  min-width: 0;
+  min-height: 0;
+  padding: 5px;
+  pointer-events: auto;
+  touch-action: none;
+}
+#mobile-drive-pedals #mb-drive-gas {
+  width: clamp(64px, 16.5dvh, 84px);
+  height: clamp(88px, 23.1dvh, 117px);
+}
+body.game-active.mobile-ui #mobile-controls #mobile-drive-pedals .mb-action-icon {
+  width: 108%;
+  height: 108%;
+  object-fit: contain;
 }
 body.game-active #health-bar.infected {
   background: linear-gradient(#a2e946, #4a9b23);
@@ -6067,9 +6098,27 @@ body:not(.mobile-ui) :is(.pack-rewards-dialog[open], #raid-settings[open])::back
 
 
 /* Reserve the reload column when the action is unavailable. */
-#mobile-controls #mb-reload[hidden] {
+#weapon-panel #mb-reload { display: none; }
+body.game-active.mobile-ui #weapon-panel #mb-reload:not([hidden]) {
+  position: relative;
   display: inline-flex;
-  visibility: hidden;
+  box-sizing: border-box;
+  flex: 0 0 var(--mobile-action-button-size);
+  width: var(--mobile-action-button-size);
+  height: var(--mobile-action-button-size);
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  pointer-events: auto;
+  touch-action: none;
+}
+#weapon-panel #mb-reload .mb-action-icon {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  image-rendering: pixelated;
   pointer-events: none;
 }
 
@@ -6152,7 +6201,7 @@ body:not(.mobile-ui) .inv-context-menu button:is(.inv-context-btn, .ui-slice-but
 }
 
 
-body.game-active :is(#health-bar-wrap, #armor-bar-wrap) {
+body.game-active :is(#health-bar-wrap, #armor-bar-wrap, .car-meter-track) {
   border: solid transparent;
   border-width: 0;
   border-radius: 0;
@@ -6185,14 +6234,14 @@ body.game-active .hud-meter-row #armor-bar-wrap {
   flex: 0 0 auto;
 }
 .hud-meter-row .inv-pixel-text-img { image-rendering: pixelated; }
-body.game-active :is(#health-bar, #armor-bar) {
+body.game-active :is(#health-bar, #armor-bar, .car-meter-fill) {
   box-sizing: border-box;
   min-width: 0;
   border: solid transparent;
   border-width: 0;
   background: none;
   box-shadow: none;
-  border-image: url('assets/ui/healthbar_fill_3slice.png') 0 2 fill stretch;
+  border-image: var(--hud-meter-fill, url('assets/ui/healthbar_fill_3slice.png')) 0 2 fill stretch;
   border-image-width: 0 8px;
   image-rendering: pixelated;
 }
@@ -6203,7 +6252,10 @@ body.game-active #health-bar.infected {
   filter: hue-rotate(32deg) saturate(1.35);
 }
 body.game-active :is(#health-bar, #armor-bar)[style*="width: 0%"] { visibility: hidden; }
-body.mobile-ui :is(#mobile-controls button, #mb-pause) { box-shadow: none !important; }
+body.game-active.mobile-ui :is(#mobile-controls, #weapon-panel) button,
+body.game-active.mobile-ui :is(#mobile-controls, #weapon-panel) button.ui-slice-button:is(:hover, :focus, :focus-visible, :active, .mb-pressed) {
+  box-shadow: none !important;
+}
 #mb-quick-use[hidden] { display: none !important; }
 .weapon-tooltip-ammo-row > .weapon-tooltip-ammo {
   --ammo-icon-size: 34px;
@@ -6463,10 +6515,12 @@ body.mobile-ui #binocular-range .inv-context-slider-thumb {
 .item-tooltip-preview[hidden] { display: none; }
 body.mobile-ui .item-tooltip-preview { --preview-sprite-size: 48px; }
 
-:is(#car-fuel, #car-condition):not([hidden]) { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
-:is(#car-fuel, #car-condition) progress { appearance: none; width: clamp(68px, 10vw, 128px); height: 9px; border: 1px solid #554830; background: #171711; }
-:is(#car-fuel, #car-condition) progress::-webkit-progress-bar { background: #171711; }
-#car-condition progress::-webkit-progress-value { background: #ad5144; }
-#car-condition progress::-moz-progress-bar { background: #ad5144; }
-#car-fuel progress::-webkit-progress-value { background: #d7a84c; }
-#car-fuel progress::-moz-progress-bar { background: #d7a84c; }
+.car-meter[hidden] { display: none; }
+.car-meter { margin-bottom: 4px; gap: 5px; }
+.car-meter-track { flex: 0 0 max(42px, calc(var(--hud-meter-width) - 14px)); height: 19px; overflow: hidden; }
+.car-meter-icon { width: 20px; height: 20px; object-fit: contain; image-rendering: pixelated; }
+body.game-active .car-meter-fill {
+  height: 100%;
+  --hud-meter-fill: url('assets/ui/carhealthfuel_fill_3slice.png');
+}
+.car-meter-fill[style*="width: 0%"] { visibility: hidden; }

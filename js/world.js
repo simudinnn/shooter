@@ -1324,6 +1324,15 @@ export class World {
     return this._checkShapeCollision(px, pz, shape, obstacles, soft, forNav, buildings);
   }
 
+  createShapeCollisionProbe(x, z, reach, widestShape, buildings) {
+    const obstacles = this.collectObstaclesNear(x, z, reach + this._shapeReach(widestShape));
+    return (px, pz, shape) => {
+      const bounded = this._clampPos(px, pz);
+      return bounded.x !== px || bounded.z !== pz
+        || this._checkShapeCollision(px, pz, shape, obstacles, false, false, buildings);
+    };
+  }
+
   checkCollision(x, z, radius) {
     return this.checkCollisionShape(x, z, { kind: 'circle', radius }, false);
   }

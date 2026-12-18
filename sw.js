@@ -1,4 +1,4 @@
-const CACHE = 'robot-ruins-v836';
+const CACHE = 'robot-ruins-v859';
 // Bundled game files, including content first requested during a raid.
 const OFFLINE_FILES = [
   "./index.html",
@@ -268,6 +268,10 @@ const OFFLINE_FILES = [
   "./assets/ui/actions/inventory.png",
   "./assets/ui/actions/jump_through_window.png",
   "./assets/ui/actions/melee.png",
+  "./assets/ui/actions/gas.png",
+  "./assets/ui/actions/car_health.png",
+  "./assets/ui/actions/car_fuel.png",
+  "./assets/ui/actions/brake.png",
   "./assets/ui/actions/open_door.png",
   "./assets/ui/actions/open_window.png",
   "./assets/ui/actions/pick_up.png",
@@ -290,6 +294,7 @@ const OFFLINE_FILES = [
   "./assets/ui/filling_circle.png",
   "./assets/ui/healthbar_bg_3slice.png",
   "./assets/ui/healthbar_fill_3slice.png",
+  "./assets/ui/carhealthfuel_fill_3slice.png",
   "./assets/ui/armor_fill_3slice.png",
   "./assets/ui/inv_cursor_large.png",
   "./assets/ui/inv_cursor.png",
@@ -397,6 +402,7 @@ const OFFLINE_FILES = [
   "./js/particles.js",
   "./js/parkedCar.js",
   "./assets/buildings/stacks/car.png",
+  "./assets/buildings/stacks/car_explode.png",
   "./js/pixelText.js",
   "./js/player.js",
   "./js/raidBase.js",

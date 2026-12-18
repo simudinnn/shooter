@@ -101,7 +101,7 @@ export class GroundDropManager {
     let bestD = maxDist + player.radius;
     for (const drop of this.drops) {
       const d = Math.hypot(player.x - drop.x, player.z - drop.z);
-      if (d < bestD) {
+      if (d < bestD && !this._isUnderCar(drop)) {
         bestD = d;
         best = drop;
       }
@@ -110,7 +110,19 @@ export class GroundDropManager {
   }
 
   isInPickupRange(player, drop) {
-    return Math.hypot(player.x - drop.x, player.z - drop.z) <= GROUND_DROP_INTERACT_DIST + player.radius;
+    return Math.hypot(player.x - drop.x, player.z - drop.z) <= GROUND_DROP_INTERACT_DIST + player.radius
+      && !this._isUnderCar(drop);
+  }
+
+  _isUnderCar(drop) {
+    return (this.world.driveCars ?? []).some(({ obstacle }) => {
+      const dx = drop.x - obstacle.x;
+      const dz = drop.z - obstacle.z;
+      const cos = Math.cos(obstacle.angle ?? 0);
+      const sin = Math.sin(obstacle.angle ?? 0);
+      return Math.abs(dx * cos - dz * sin) <= obstacle.halfW
+        && Math.abs(dx * sin + dz * cos) <= obstacle.halfH;
+    });
   }
 
   createLootSlots(player, columns) {
@@ -120,7 +132,7 @@ export class GroundDropManager {
       let drop = nearby[i];
       Object.defineProperty(slots, i, {
         enumerable: true,
-        get: () => this.drops.includes(drop) ? drop.item : null,
+        get: () => this.drops.includes(drop) && !this._isUnderCar(drop) ? drop.item : null,
         set: (item) => {
           if (!item) {
             this.remove(drop);
@@ -149,7 +161,7 @@ export class GroundDropManager {
       const dy = mouse.sy - s.y;
       const d = dx * dx + dy * dy;
       if (d > hitR * hitR) continue;
-      if (d < bestD) {
+      if (d < bestD && !this._isUnderCar(drop)) {
         bestD = d;
         best = drop;
       }

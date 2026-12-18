@@ -1500,6 +1500,10 @@ export class SpriteBank {
     const dh = (fh * scale);
     const ox = (pivotX * scale);
     const oy = (pivotY * scale);
+    if (!angle && !chopTilt && !flipX && !ctx.imageSmoothingEnabled) {
+      ctx.drawImage(this.getBakedShadeBitmap(ctx, img), srcX, srcY, fw, fh, sx - ox, sy - oy, dw, dh);
+      return;
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.translate(subpixel ? sx : (sx), subpixel ? sy : (sy));

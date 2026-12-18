@@ -1,4 +1,4 @@
-import { DRIVE_CAR_SHEET, DRIVE_CAR_BRUSHES, DRIVE_WIDTH, DRIVE_DEPTH, driveCarBrushAngle, driveCarFrame, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from './parkedCar.js';
+import { DRIVE_CAR_SHEET, DRIVE_CAR_WRECK_SHEET, DRIVE_CAR_BRUSHES, DRIVE_WIDTH, DRIVE_DEPTH, driveCarBrushAngle, driveCarFrame, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from './parkedCar.js';
 import { isTieredItem } from './containers.js';
 import { materialSpritePath } from './materials.js';
 import { canonicalAsset, canonicalGround, BASE_GRASS_ASSET, GRASS_OVERLAY_ASSET, floorTileLayout, drawFloorTile } from './assetPaths.js';
@@ -231,6 +231,7 @@ export class AuthoredRaidWorld extends World {
       if (asset === hatchAsset || asset === PLAYER_SPAWN_ASSET) continue;
       const path = mapAssetPath(asset);
       assets.add(path);
+      if (path === DRIVE_CAR_SHEET) assets.add(DRIVE_CAR_WRECK_SHEET);
       if (mapCornerLayout(asset)) assets.add(sideWall);
       if (/\/windows\//i.test(path)) {
         const closedPath = path.replace(/_open\.png$/, '.png');
@@ -545,6 +546,7 @@ export class AuthoredRaidWorld extends World {
     const prop = { ...position, image, asset, layout, tree, wall, plane: entry.plane, collision, ySort: mapPropYSort(entry) };
     if (driveFrame) Object.assign(prop, {
       driveSheet: source, driveFrame, angle: driveAngle, speed: 0, fuel: 60, health: 250, maxHealth: 250,
+      wreckSheet: images.get(DRIVE_CAR_WRECK_SHEET),
       impactCooldowns: new WeakMap(),
     });
     if (isStack) prop.stackHalfDepth = stackDepth * TILE / 32;
@@ -644,6 +646,7 @@ export class AuthoredRaidWorld extends World {
     }
     if (!collision) return;
     if (driveFrame) Object.assign(obstacle, {
+      blocksVision: false,
       halfW: DRIVE_WIDTH * pixel / 2,
       halfH: DRIVE_DEPTH * pixel / 2,
       angle: driveAngle,

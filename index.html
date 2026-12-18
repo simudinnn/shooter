@@ -197,8 +197,14 @@
       <output id="binocular-metres" for="binocular-distance"></output>
     </div>
     <div id="hud-bottom-left">
-      <div id="car-fuel" hidden><progress max="100" value="60" aria-label="Fuel"></progress><span></span></div>
-      <div id="car-condition" hidden><progress max="100" value="100" aria-label="Car health"></progress><span></span></div>
+      <div id="car-fuel" class="hud-meter-row car-meter" hidden>
+        <div class="car-meter-track" role="progressbar" aria-label="Fuel" aria-valuenow="60"><div class="car-meter-fill" style="width: 60%"></div></div>
+        <img class="car-meter-icon" src="assets/ui/actions/car_fuel.png" alt="Fuel"><span></span>
+      </div>
+      <div id="car-condition" class="hud-meter-row car-meter" hidden>
+        <div class="car-meter-track" role="progressbar" aria-label="Car health"><div class="car-meter-fill" style="width: 100%"></div></div>
+        <img class="car-meter-icon" src="assets/ui/actions/car_health.png" alt="Car health"><span></span>
+      </div>
       <div id="health-panel">
         <div class="hud-meter-row">
           <div id="health-bar-wrap"><div id="health-bar"></div></div>
@@ -223,8 +229,8 @@
       <div id="ammo-display">
         <canvas id="ammo-icon" width="32" height="32" aria-hidden="true"></canvas>
         <span id="ammo-current" class="pixel-text-host">12</span>
-        <span class="ammo-sep pixel-text-host">/</span>
         <span id="ammo-reserve" class="pixel-text-host">36</span>
+        <button type="button" class="mb-btn mb-small ui-slice-button" id="mb-reload" aria-label="Reload" hidden><img class="mb-action-icon" src="assets/ui/actions/reload.png" alt=""></button>
       </div>
       <div id="reload-indicator" class="hidden"><span class="filling-spinner" aria-hidden="true"></span><span id="reload-label" class="pixel-text-host">Reloading</span></div>
     </div>
@@ -301,7 +307,6 @@
       </div>
       <div id="mobile-actions">
         <button type="button" class="mb-btn mb-small ui-slice-button" id="mb-interact" title="Interact" hidden><img class="mb-action-icon" alt=""></button>
-        <button type="button" class="mb-btn mb-small ui-slice-button" id="mb-reload" title="Reload"><img class="mb-action-icon" src="assets/ui/actions/reload.png" alt=""></button>
         <button type="button" class="mb-btn mb-small ui-slice-button" id="mb-inventory" title="Inventory"><img class="mb-action-icon" src="assets/ui/actions/inventory.png" alt=""></button>
         <div class="mobile-fire-cluster">
           <div id="mobile-aim" class="joystick-wrap">
@@ -310,6 +315,10 @@
             </div>
           </div>
           <button type="button" class="mb-btn mb-fire ui-slice-button ui-action-red" id="mb-fire" aria-label="Melee attack"><img class="mb-action-icon" src="assets/ui/actions/melee.png" alt=""></button>
+          <div id="mobile-drive-pedals">
+            <button type="button" class="mb-btn ui-slice-button" id="mb-drive-brake" aria-label="Brake and reverse"><img class="mb-action-icon" src="assets/ui/actions/brake.png" alt=""></button>
+            <button type="button" class="mb-btn ui-slice-button ui-action-red" id="mb-drive-gas" aria-label="Accelerate"><img class="mb-action-icon" src="assets/ui/actions/gas.png" alt=""></button>
+          </div>
         </div>
       </div>
     </div>
