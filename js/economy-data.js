@@ -93,7 +93,7 @@ export default {
     {
       "item": {
         "kind": "material",
-        "key": "upgrade_kit",
+        "key": "car_repair_kit",
         "amount": 1
       },
       "price": 263,
@@ -467,7 +467,7 @@ export default {
           "amount": 1
         }
       ],
-      "upgrade_kit": [
+      "car_repair_kit": [
         {
           "key": "metal",
           "amount": 2
@@ -599,7 +599,7 @@ export default {
     "ammoRecycleBatch": 8
   },
   "recycleLevels": {
-    "material.upgrade_kit": 6,
+    "material.car_repair_kit": 6,
     "material.military_comp": 8
   },
   "sellPrices": {
@@ -626,7 +626,7 @@ export default {
       "military_comp": 156,
       "blueprint_old": 132,
       "blueprint": 180,
-      "upgrade_kit": 29,
+      "car_repair_kit": 29,
       "equipment_pack": 108,
       "military_pack": 168,
       "archive_pack": 192,

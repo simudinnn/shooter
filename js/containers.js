@@ -69,7 +69,7 @@ export function containerLoot(item) {
 
   // A jackpot takes the bonus slot, so the pack still delivers its main loot.
   if (roll < [0, 0.002, 0.005, 0.01][tier]) {
-    rewards.push(material('blueprint'));
+    rewards.push(resolveBlueprint(material('blueprint')));
   } else if (roll < [0, 0.012, 0.035, 0.07][tier]) {
     const guns = tier === 3 ? ['m16', 'famas', 'fal', 'm24'] : ['glock', 'revolver', 'uzi', 'm870'];
     rewards.push({ kind: 'weapon', key: pick(guns), ammo: 0, durability: 75 + Math.floor(Math.random() * 26) });
@@ -82,7 +82,7 @@ export function containerLoot(item) {
     };
     rewards.push(bonus[item.key] ?? material('cash', 30));
   }
-  return rewards.map(reward => resolveBlueprint(reward));
+  return rewards;
 }
 export function openContainer(player, index, storePackOverflow = null) {
   const item = player.itemSlots[index];

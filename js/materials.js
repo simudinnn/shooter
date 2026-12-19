@@ -3,6 +3,7 @@ import { customItems } from './customContent.js';
 export const BASIC_MATERIAL_KEYS = ['battery'];
 export const REMOVED_MATERIAL_KEYS = ["plastic","metal_scrap","fabric","cloth","glass_bottle","adhesive","chemicals","metal_sheet","rope","nails","plank","spring","tape","wires","matches"];
 export const MATERIAL_STACK_MAX = 16;
+export const isCarKeyItem = item => item?.kind === 'material' && item.key === 'car_keys';
 const SINGLE_STACK_MATERIALS = new Set(['electrical_trans', 'military_comp', 'radar', 'binoculars', 'gas_bottle', 'key', 'keycard', 'generator']);
 export function materialStackMax(item) {
   const key = item?.key;
@@ -18,6 +19,7 @@ export const MATERIAL_KEYS = [
   "book",
   "keycard",
   "key",
+  "car_keys",
   "laptop",
   "phone",
   "barbed_wire",
@@ -33,7 +35,7 @@ export const MATERIAL_KEYS = [
   "electrical_comp",
   "repair_kit",
   "sewing_kit",
-  "upgrade_kit",
+  "car_repair_kit",
   "equipment_pack",
   "military_pack",
   "archive_pack",
@@ -87,11 +89,13 @@ const DISPLAY_NAMES = {
   sewing_kit: 'Sewing Kit',
   splint_kit: 'Splint Kit',
   stick: 'Stick',
-  upgrade_kit: 'Upgrade Kit',
+  car_repair_kit: 'Car Repair Kit',
+  car_keys: 'Car Keys',
   wood: 'Wood',
 };
 
 export function materialSpritePath(key) {
+  if (key === 'car_repair_kit') return 'assets/items/materials/upgrade_kit.png';
   if (key === 'mine' || SPECIAL_AMMO_BOXES[key]) return 'assets/items/weapons/' + key + '.png';
   if (['barbed_wire','binoculars','gas_bottle','generator','radar'].includes(key)) return 'assets/items/tools/'+key+'.png';
   if (key === 'cash') return 'assets/items/misc/cash.png';
@@ -109,7 +113,7 @@ export function normalizeMaterialItem(item) {
   return {
     ...item,
     kind: 'material',
-    key: item.key,
+    key: item.key === 'upgrade_kit' ? 'car_repair_kit' : item.key,
     ...((item.key.endsWith('_pack')||item.key==='keycard') ? {tier: Math.max(1,Math.min(3,Math.floor(item.tier??1)))} : {}),
     amount: Math.max(1, Math.floor(item.amount ?? 1)),
   };

@@ -4394,7 +4394,7 @@ body:has(#pause-menu:not(.hidden)) .menu-cursor-follow {width:40px;height:40px;}
 body.mobile-ui .inv-context-menu {overflow-y:auto;overscroll-behavior:contain;}
 
 /* Mobile interaction hints leave the world unobstructed. */
-body.game-active.mobile-ui #interact-prompt { display: none !important; }
+body.game-active.mobile-ui #interact-prompt:not([data-action="car_keys"]) { display: none !important; }
 body.game-active.mobile-ui #pickup-status { bottom: auto; top: calc(100% + 18px); max-width: 84vw; }
 @keyframes interact-ready { 0%,100% { outline-color: #efb94c; outline-offset: 2px; } 50% { outline-color: #fff0ab; outline-offset: 5px; } }
 .mb-interact.mb-nearby { outline: 2px solid #efb94c; animation: interact-ready 1s ease-in-out infinite; }
@@ -5495,6 +5495,7 @@ body.mobile-ui #overlay #pause-menu .menu-btn-stack > button.ui-slice-button > .
   pointer-events: none;
 }
 #interact-prompt { gap: 8px; }
+.car-key-prompt-icon { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
 .raid-action-prompt-icon {
   flex: none;
   width: 30px;
@@ -6517,7 +6518,7 @@ body.mobile-ui .item-tooltip-preview { --preview-sprite-size: 48px; }
 
 .car-meter[hidden] { display: none; }
 .car-meter { margin-bottom: 4px; gap: 5px; }
-.car-meter-track { flex: 0 0 max(42px, calc(var(--hud-meter-width) - 14px)); height: 19px; overflow: hidden; }
+.car-meter-track { flex: 0 0 max(42px, calc(var(--hud-meter-width) - 14px)); height: 16px; overflow: hidden; }
 .car-meter-icon { width: 20px; height: 20px; object-fit: contain; image-rendering: pixelated; }
 body.game-active .car-meter-fill {
   height: 100%;

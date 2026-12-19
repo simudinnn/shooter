@@ -546,6 +546,7 @@ export class AuthoredRaidWorld extends World {
     const prop = { ...position, image, asset, layout, tree, wall, plane: entry.plane, collision, ySort: mapPropYSort(entry) };
     if (driveFrame) Object.assign(prop, {
       driveSheet: source, driveFrame, angle: driveAngle, speed: 0, fuel: 60, health: 250, maxHealth: 250,
+      locked: Math.random() < 0.6,
       wreckSheet: images.get(DRIVE_CAR_WRECK_SHEET),
       impactCooldowns: new WeakMap(),
     });

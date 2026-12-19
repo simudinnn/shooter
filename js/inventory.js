@@ -1071,13 +1071,13 @@ export class InventoryUI {
         (count) => this._tryRecycleItem(index, container, count));
     }
 
-    if (container === 'item' && item.kind === 'material' && item.key === 'fuel') {
+    if (container === 'item' && item.kind === 'material' && ['fuel', 'car_repair_kit'].includes(item.key)) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'inv-context-btn ui-action-red';
-      this._setBtnLabel(button, 'Refuel');
+      this._setBtnLabel(button, item.key === 'fuel' ? 'Refuel' : 'Repair car');
       this._bindContextAction(button, () => {
-        this.game.refuelCar(index);
+        this.game.serviceCar(index);
         this._renderAfterContextAction();
       });
       actions.append(button);

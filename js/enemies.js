@@ -406,8 +406,23 @@ export class Robot {
   /** Chase — flow-field path around props; search wander when mind says so. */
   _updateHuntMove(dt, player, world, robots, buildings, time, dx, dz) {
     if (isEnemyAlert(this)) {
+      if (this.hasLastKnown) {
+        if (!this.searchPoint || this.searchPoint.until <= time
+          || Math.hypot(this.x - this.searchPoint.x, this.z - this.searchPoint.z) < 0.6) {
+          const angle = Math.random() * Math.PI * 2;
+          const distance = 1.5 + Math.random() * 2.5;
+          this.searchPoint = {
+            x: this.lastKnownX + Math.sin(angle) * distance,
+            z: this.lastKnownZ + Math.cos(angle) * distance,
+            kind: 'search',
+            until: time + 1.4 + Math.random() * 0.8,
+          };
+        }
+        return this._chaseMove(dt, player, world, robots, buildings, time, this.searchPoint);
+      }
       return this._updateWander(dt, world, player, robots, ENEMY_ALERT_WANDER_SPEED, true);
     }
+    this.searchPoint = null;
     return this._chaseMove(dt, player, world, robots, buildings, time);
   }
 
@@ -749,7 +764,12 @@ export class Robot {
     const goal = { x: player.x, z: entityFeetZ(player) };
     const blocked = (a, b, onlyObstacle) => world.segmentBlocked(a.x, a.z, b.x, b.z,
       radius, false, null, { solidTrace: true, onlyObstacle });
-    const car = (world.driveCars ?? []).find(({ obstacle }) => blocked(start, goal, obstacle));
+    const car = (world.driveCars ?? []).find(({ obstacle }) => {
+      const pad = Math.hypot(obstacle.halfW, obstacle.halfH) + radius;
+      return obstacle.x >= Math.min(start.x, goal.x) - pad && obstacle.x <= Math.max(start.x, goal.x) + pad
+        && obstacle.z >= Math.min(start.z, goal.z) - pad && obstacle.z <= Math.max(start.z, goal.z) + pad
+        && blocked(start, goal, obstacle);
+    });
     if (!car) return null;
     const cached = this._carDetour;
     if (cached?.car === car && time < cached.until && Math.hypot(goal.x - cached.x, goal.z - cached.z) < 1
@@ -1063,6 +1083,7 @@ export class Raider extends Robot {
   }
 
   updateRaider(dt, player, world, robots, chests, corpses, groundDrops, bullets, buildings, time, attack) {
+    this.isBandaging = false;
     const shape = this.getMoveCollider();
     if (world.checkCollisionShape(this.x, this.z, shape)) {
       const clear = this.lastClearPosition;
@@ -1083,6 +1104,7 @@ export class Raider extends Robot {
       if (this.reloadLeft === 0) this.ammo = WEAPONS[this.weaponKey].magSize;
     }
     const melee = MELEE_WEAPONS[this.weaponKey];
+    const gun = WEAPONS[this.weaponKey];
     let target = null;
     let range = 30;
     let bestScore = Infinity;
@@ -1090,7 +1112,7 @@ export class Raider extends Robot {
     for (const candidate of [player, ...robots]) {
       if (candidate === this || candidate.type === 'raider' || !candidate.alive || candidate.emerging) continue;
       const distance = Math.hypot(candidate.x - this.x, candidate.z - this.z);
-      const score = distance + (candidate === player || candidate.type === 'raider' ? 0 : 24);
+      const score = distance + (candidate === player ? 0 : 9) - (candidate === this.reactionTarget ? 3 : 0);
       if (distance >= 30 || score >= secondScore) continue;
       const visible = candidate === player ? canEnemySeePlayer(this, player, world, buildings, 30)
         : hasCombatSight(world, this, candidate);
@@ -1108,6 +1130,7 @@ export class Raider extends Robot {
     }
     if (target !== this.reactionTarget) {
       this.reactionTarget = target;
+      this.burstShots = 0;
       this.reactionLeft = !target ? 0 : isZombieType(target.type)
         ? 0.2 + Math.random() * 0.45
         : 0.3 + Math.random() * 1.7;
@@ -1131,7 +1154,10 @@ export class Raider extends Robot {
     const needsHeal = this.health <= this.maxHealth * 0.4 && this.bandages > 0;
     const pressed = target && range < 8;
     const outnumbered = target && range < 17 && secondScore - bestScore < 7;
-    if (!this.retreat && threat && ((needsHeal && !pressed) || incoming || outnumbered) && time >= this.fleeUntil) {
+    const lowAmmo = gun && this.ammo <= Math.max(1, Math.floor(gun.magSize * 0.2));
+    const escape = this._crowdEscape(robots, world, shape);
+    if (!this.retreat && threat && ((needsHeal && !pressed) || incoming || outnumbered || (lowAmmo && !pressed))
+      && time >= this.fleeUntil) {
       const cover = this._findBuildingCover(world, buildings, threat);
       this.fleeUntil = time + 2.5;
       if (cover) {
@@ -1146,22 +1172,37 @@ export class Raider extends Robot {
         this.lootTarget = null;
       }
     }
-    if (this.retreat) {
+    if (escape) {
+      this.speed = this.baseSpeed * 1.4;
+      this._move(dt, world, player, robots, escape.x, escape.z, 1, { buildings, ignoreRobots: true });
+      if (target) {
+        this.angle = Math.atan2(target.x - this.x, target.z - this.z);
+        if (attackReady && this.fireCooldown === 0 && this.reloadLeft === 0 && gun && this.ammo > 0
+          && !this._coverBlocksShot(world, target, this, shape.zOff)) {
+          this.fireCooldown = attack(this, this.angle, target);
+          if (--this.ammo === 0) this.reloadLeft = gun.reloadTime;
+        }
+      } else {
+        this.angle = Math.atan2(escape.x, escape.z);
+      }
+    } else if (this.retreat) {
       const retreat = this.retreat;
-      if (time >= retreat.until || (pressed && !incoming) || this.health < retreat.health) {
+      if (time >= retreat.until || (pressed && !incoming && this.reloadLeft <= 0)) {
         this.retreat = null;
       } else if (Math.hypot(retreat.cover.x - this.x, retreat.cover.z - this.z) > 1.2) {
         if (inside && !inside.doorOpen) buildings.toggleDoor(inside);
         this._runToward(dt, retreat.cover, world, robots, buildings, time);
-      } else if (!world.hasLineOfSight(retreat.threat.x, retreat.threat.z, this.x, this.z)
-        && (!target || !world.hasLineOfSight(target.x, target.z, this.x, this.z))) {
+      } else if (this._coverBlocksShot(world, retreat.threat, this, shape.zOff)
+        && (!target || this._coverBlocksShot(world, target, this, shape.zOff))) {
+        this.isBandaging = needsHeal;
         retreat.healTime += dt;
+        if (gun && lowAmmo && this.reloadLeft === 0) this.reloadLeft = gun.reloadTime;
         if (retreat.healTime >= 1.4) {
           if (needsHeal) {
             this.health = Math.min(this.maxHealth, this.health + 30);
             this.bandages--;
           }
-          this.retreat = null;
+          if (!gun || this.reloadLeft === 0) this.retreat = null;
         }
       } else {
         this.retreat = null;
@@ -1180,10 +1221,11 @@ export class Raider extends Robot {
     } else if (target && melee) {
       const weapon = melee;
       this.angle = Math.atan2(target.x - this.x, target.z - this.z);
-      if (range > weapon.range) {
+      const detour = !player.vehicleObstacle && this._getCarDetour(target, world, time);
+      if (range > weapon.range || detour) {
         if (target === player || Math.hypot(target.x - this.guardPost.x, target.z - this.guardPost.z) < TILE * 5) {
-          this._runToward(dt, target === player && player.vehicleObstacle
-            ? this._carApproachGoal(player.vehicleObstacle) : target, world, robots, buildings, time);
+          this._runToward(dt, detour || (target === player && player.vehicleObstacle
+            ? this._carApproachGoal(player.vehicleObstacle) : target), world, robots, buildings, time);
         }
       }
       else if (attackReady && this.fireCooldown === 0) this.fireCooldown = attack(this, this.angle, target);
@@ -1195,36 +1237,74 @@ export class Raider extends Robot {
         this.combatStrafeTime = 0.65 + Math.random() * 0.75;
         this.strafeSide = (this.strafeSide ?? -1) * -1;
       }
-      const forward = range < 11 ? -0.8 : range > 21 ? 0.55 : 0;
+      const preferredRange = gun.automatic ? 14 : gun.magSize <= 6 ? 18 : 15;
+      const forward = range < preferredRange - 4 ? -0.8 : range > preferredRange + 3 ? 0.7 : 0;
       const sin = Math.sin(this.angle);
       const cos = Math.cos(this.angle);
       const dodge = this.dodgeCooldown === 0 ? this._incomingShotDodge(bullets) : null;
       if (dodge) this.dodgeCooldown = 0.95;
-      if (dodge) this._move(dt, world, player, robots, dodge.x, dodge.z, 0.95, { buildings });
-      else if (target === player && range > 14) this._runToward(dt, target, world, robots, buildings, time, 0.85);
-      else if (range < 11 && Math.hypot(this.x - this.guardPost.x, this.z - this.guardPost.z) < TILE * 3) {
+      const supporting = target === player && this._hasFlankingPartner(robots, player, time);
+      if (!supporting) this.coverPeek = null;
+      if (supporting && this.coverPeek?.returning) {
+        this._updateCoverPeek(dt, { x: target.x, z: target.z }, player, world, robots, buildings, time, shape);
+      } else if (dodge) this._move(dt, world, player, robots, dodge.x, dodge.z, 0.95, { buildings });
+      else if (!supporting && forward > 0 && this.reloadLeft === 0) {
+        this._runToward(dt, this._getCarDetour(target, world, time) ?? target, world, robots, buildings, time, 0.85);
+        this.angle = Math.atan2(target.x - this.x, target.z - this.z);
+      } else if ((!supporting || forward < 0 || this.reloadLeft > 0)
+        && (forward || this.reloadLeft > 0 || this.fireCooldown > 0.12)) {
         this._move(dt, world, player, robots, sin * forward + cos * this.strafeSide,
           cos * forward - sin * this.strafeSide, 0.75, { buildings });
       }
-      if (attackReady && this.ammo > 0 && this.fireCooldown === 0) {
+      if (attackReady && this.ammo > 0 && this.reloadLeft === 0 && this.fireCooldown === 0
+        && !this.coverPeek?.returning
+        && !this._coverBlocksShot(world, target, this, shape.zOff, player.vehicleObstacle && target === player ? player.vehicleObstacle : null)) {
         this.fireCooldown = attack(this, this.angle, target);
         this.ammo--;
+        if (supporting && this.coverPeek) this.coverPeek.returning = true;
+        if (gun.automatic) {
+          if (!this.burstShots) this.burstShots = 2 + Math.floor(Math.random() * 3);
+          if (--this.burstShots === 0) this.fireCooldown += 0.28 + Math.random() * 0.32;
+        }
         if (this.ammo === 0) this.reloadLeft = WEAPONS[this.weaponKey].reloadTime;
       }
     } else {
       this.fireCooldown = Math.max(this.fireCooldown, 0.4);
       const heard = this.heardPlayerAt;
       const lead = heard && time < heard.until ? heard : lastSight;
+      const flank = lastSight?.target === player && this._getFlank(lastSight, world, robots, time, shape);
       if (lead) {
         this.searchPhase = 'investigate';
-        if (Math.hypot(lead.x - this.x, lead.z - this.z) > 2) {
+        if (flank?.point) {
+          this._runToward(dt, flank.point, world, robots, buildings, time, 1.25);
+        } else if (flank?.support) {
+          this.angle = Math.atan2(lastSight.x - this.x, lastSight.z - this.z);
+          this._updateCoverPeek(dt, lastSight, player, world, robots, buildings, time, shape);
+        } else if (this.investigatedLead !== lead && Math.hypot(lead.x - this.x, lead.z - this.z) > 2) {
           this._runToward(dt, lead, world, robots, buildings, time, lastSight ? 0.85 : 0.75);
         } else {
-          this.searchPhase = 'search';
-          this.angle += Math.cos(time * 2) * dt * 1.65;
+          if (this.investigatedLead !== lead) {
+            this.investigatedLead = lead;
+            this.nextSearchSweep = time + 0.45;
+            this.searchSweep = null;
+          }
+          if (time >= this.nextSearchSweep) {
+            this.nextSearchSweep = time + 1.5 + Math.random();
+            const heading = this.angle + (Math.random() - 0.5) * Math.PI * 1.5;
+            const point = { x: lead.x + Math.sin(heading) * 3, z: lead.z + Math.cos(heading) * 3 };
+            this.searchSweep = world.checkCollisionShape(point.x, point.z, shape) ? null : point;
+          }
+          if (this.searchSweep && Math.hypot(this.searchSweep.x - this.x, this.searchSweep.z - this.z) > 0.65) {
+            this._runToward(dt, this.searchSweep, world, robots, buildings, time, 0.8);
+          } else {
+            this.searchPhase = 'search';
+            this.angle += Math.cos(time * 2) * dt * 1.65;
+          }
         }
       } else {
         this.heardPlayerAt = null;
+        this.investigatedLead = null;
+        this.searchSweep = null;
         this._patrolGuardPost(dt, world, robots, buildings, time);
       }
     }
@@ -1233,6 +1313,100 @@ export class Raider extends Robot {
     this.moveDirX = moving ? this.x - startX : 0;
     this.isSprinting = moving && dt > 0 && Math.hypot(this.x - startX, this.z - startZ) / dt > this.baseSpeed * 1.15;
     this._applyLocomotion(startX, startZ, dt, moving ? (this.isSprinting ? HUMAN_SPRINT_RATE : HUMAN_WALK_RATE) : 0);
+  }
+
+  _hasFlankingPartner(robots, player, time) {
+    return robots.some(other => other !== this && other.alive && other.type === 'raider'
+      && other.flankPlan?.support === this && other.flankPlan.target === player
+      && other.flankPlan.until > time && Math.hypot(other.x - this.x, other.z - this.z) < 24);
+  }
+
+  _getFlank(lead, world, robots, time, shape) {
+    const plan = this.flankPlan;
+    if (plan?.target === lead.target && time < plan.until
+      && (!plan.point || Math.hypot(plan.point.x - this.x, plan.point.z - this.z) > 0.7)) return plan;
+    const support = robots.find(other => other !== this && other.alive && other.type === 'raider'
+      && WEAPONS[other.weaponKey] && other.ammo > 0 && Math.hypot(other.x - this.x, other.z - this.z) < 24
+      && (other.combatTarget === lead.target || (other.lastCombatSight?.target === lead.target
+        && other.lastCombatSight.until > time && robots.indexOf(other) < robots.indexOf(this))));
+    const newPlan = { target: lead.target, support, point: null, until: time + 0.65 };
+    if (this._hasFlankingPartner(robots, lead.target, time)) return { ...newPlan, support: true };
+    this.coverPeek = null;
+    if (this._coverBlocksShot(world, lead, this, shape.zOff)) {
+      const along = Math.atan2(lead.x - this.x, lead.z - this.z);
+      let occupiedSides = 0;
+      for (const ally of robots) {
+        if (ally === this || !ally.alive || ally.flankPlan?.target !== lead.target || ally.flankPlan.until <= time
+          || Math.hypot(ally.x - this.x, ally.z - this.z) >= 24) continue;
+        occupiedSides += ally.flankPlan.side ?? 0;
+      }
+      const preferredSide = occupiedSides > 0 ? -1 : 1;
+      for (const side of [preferredSide, -preferredSide]) {
+        for (const [distance, spread] of [[4, 1.1], [4, 1.65], [8, 1.1], [8, 1.65], [12, 1.1], [12, 1.65]]) {
+          const offset = side * spread;
+          const point = { x: this.x + Math.sin(along + offset) * distance, z: this.z + Math.cos(along + offset) * distance };
+          if (world.checkCollisionShape(point.x, point.z, shape)
+            || this._coverBlocksShot(world, lead, point, shape.zOff)
+            || world.segmentBlocked(this.x, this.z + shape.zOff, point.x, point.z + shape.zOff,
+              shape.radius, false, null, { solidTrace: true })) continue;
+          this.flankPlan = { ...newPlan, point, side, until: time + 4 };
+          return this.flankPlan;
+        }
+      }
+    }
+    this.flankPlan = { ...newPlan, support: null };
+    return this.flankPlan;
+  }
+
+  _updateCoverPeek(dt, lead, player, world, robots, buildings, time, shape) {
+    let peek = this.coverPeek;
+    if (peek) {
+      if (time >= peek.until) peek.returning = true;
+      const goal = peek.returning ? peek.home : peek.point;
+      if (Math.hypot(goal.x - this.x, goal.z - this.z) > 0.45) {
+        this._runToward(dt, goal, world, robots, buildings, time, 0.9);
+      } else if (peek.returning) {
+        this.coverPeek = null;
+        this.nextCoverPeek = time + 0.7 + Math.random() * 0.6;
+      }
+      return;
+    }
+    if (!WEAPONS[this.weaponKey] || this.reloadLeft > 0 || time < (this.nextCoverPeek ?? 0)
+      || !this._coverBlocksShot(world, lead, this, shape.zOff)) return;
+    this.nextCoverPeek = time + 0.6;
+    const heading = Math.atan2(lead.x - this.x, lead.z - this.z);
+    for (const distance of [1.5, 2.7, 4]) {
+      for (const side of [this.strafeSide || 1, -(this.strafeSide || 1)]) {
+        const point = { x: this.x + Math.cos(heading) * side * distance, z: this.z - Math.sin(heading) * side * distance };
+        if (world.checkCollisionShape(point.x, point.z, shape)
+          || this._coverBlocksShot(world, lead, point, shape.zOff)
+          || world.segmentBlocked(this.x, this.z + shape.zOff, point.x, point.z + shape.zOff,
+            shape.radius, false, null, { solidTrace: true })) continue;
+        this.coverPeek = { home: { x: this.x, z: this.z }, point, until: time + 2.5, returning: false };
+        return;
+      }
+    }
+  }
+
+  _crowdEscape(robots, world, shape) {
+    let count = 0, awayX = 0, awayZ = 0;
+    for (const zombie of robots) {
+      if (!zombie.alive || zombie.emerging || !isZombieType(zombie.type)) continue;
+      const dx = this.x - zombie.x, dz = this.z - zombie.z;
+      const distance = dx * dx + dz * dz;
+      if (distance > 36 || distance < 0.01) continue;
+      count++;
+      awayX += dx / distance;
+      awayZ += dz / distance;
+    }
+    if (count < 2) return null;
+    const heading = Math.atan2(awayX, awayZ);
+    for (const offset of [0, 0.6, -0.6, 1.2, -1.2, Math.PI]) {
+      const x = Math.sin(heading + offset), z = Math.cos(heading + offset);
+      if (!world.segmentBlocked(this.x, this.z + shape.zOff, this.x + x * 2.5,
+        this.z + shape.zOff + z * 2.5, shape.radius, false, null, { solidTrace: true })) return { x, z };
+    }
+    return null;
   }
 
   _patrolGuardPost(dt, world, robots, buildings, time) {
@@ -1295,6 +1469,17 @@ export class Raider extends Robot {
     let best = null;
     let bestScore = 48;
     const collider = this.getMoveCollider();
+    for (const distance of [3, 6, 10]) {
+      for (let i = 0; i < 8; i++) {
+        const angle = i * Math.PI / 4;
+        const point = { x: this.x + Math.sin(angle) * distance, z: this.z + Math.cos(angle) * distance };
+        if (world.checkCollisionShape(point.x, point.z, collider)
+          || !this._coverBlocksShot(world, threat, point, collider.zOff)
+          || world.segmentBlocked(this.x, this.z + collider.zOff, point.x, point.z + collider.zOff,
+            collider.radius, false, null, { solidTrace: true })) continue;
+        return point;
+      }
+    }
     for (const building of buildings.buildings) {
       const { originX, originZ } = building;
       const maxX = originX + building.w * TILE;
@@ -1307,12 +1492,18 @@ export class Raider extends Robot {
       ]) {
         const score = Math.hypot(point.x - this.x, point.z - this.z);
         if (score >= bestScore || world.checkCollisionShape(point.x, point.z, collider)) continue;
-        if (world.hasLineOfSight(threat.x, threat.z, point.x, point.z)) continue;
+        if (!this._coverBlocksShot(world, threat, point, collider.zOff)) continue;
         best = point;
         bestScore = score;
       }
     }
     return best;
+  }
+
+  _coverBlocksShot(world, threat, point, zOff, ignoreObstacle = null) {
+    const threatZ = threat.z + (threat.getMoveCollider?.().zOff ?? 0);
+    return world.segmentBlocked(threat.x, threatZ, point.x, point.z + zOff, 0.08, false, null,
+      { feetTrace: true, ignoreObstacle });
   }
 
   _enterBuilding(dt, building, world, robots, buildings, time) {

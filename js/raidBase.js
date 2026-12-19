@@ -2,7 +2,7 @@ import { SPECIAL_AMMO_BOXES, ammoFamily, AMMO_TYPES, ammoSpritePath, getWeaponAm
 import { showPackRewards } from './packRewards.js';
 import { blueprintOnlyWeapon, resolveBlueprint, DISPLAY_ONLY_GUNS, BLUEPRINT_SUPPLIES, blueprintUnlockId } from './blueprints.js';
 import { bindTouchSelection } from './touchSelection.js';
-import { REMOVED_MATERIAL_KEYS } from './materials.js';
+import { REMOVED_MATERIAL_KEYS, normalizeMaterialItem, isCarKeyItem } from './materials.js';
 import { PLACEABLE_TOOLS } from './tools.js';
 import { isAccessItem } from './doorAccess.js';
 import { moveStacks } from './batchInventory.js';
@@ -68,7 +68,7 @@ function stashSortLabel(mode) {
   return match ? 'Sort: ' + match[1] : 'Sort stash';
 }
 
-const STASH_TOOL_KEYS = new Set(['binoculars', 'radar', 'generator', 'repair_kit', 'sewing_kit', 'upgrade_kit']);
+const STASH_TOOL_KEYS = new Set(['binoculars', 'radar', 'generator', 'repair_kit', 'sewing_kit', 'car_repair_kit']);
 
 function stashTypeRank(item) {
   if (isPack(item)) return 0;
@@ -171,6 +171,9 @@ export function deployProfile(profile) {
 
 export function extractProfile(profile, player, kills, night = false) {
   const kit = capturePlayerState(player);
+  for (const field of ['itemSlots', 'handSlots', 'equipmentSlots']) {
+    kit[field] = kit[field].map(item => isCarKeyItem(item) ? null : item);
+  }
   for (const item of [...kit.equipmentSlots, ...kit.handSlots]) {
     if (item && ['equipment', 'weapon', 'melee'].includes(item.kind)) {
       item.durability = Math.max(1, itemDurability(item) - 8);
@@ -195,7 +198,7 @@ export function loseRaidProfile(profile) {
 }
 
 const STARTER_SHOP = new Set(['pistol_box', 'apple', 'crowbar', 'wooden_bat', 'glock']);
-const ADVANCED_SHOP = new Set(['shotgun_box', 'sniper_box', 'vaccine', 'fire_axe', 'police_vest', 'military_vest', 'backpack3', 'upgrade_kit', 'mine', 'grenade', 'medkit', 'repair_kit', 'machete']);
+const ADVANCED_SHOP = new Set(['shotgun_box', 'sniper_box', 'vaccine', 'fire_axe', 'police_vest', 'military_vest', 'backpack3', 'car_repair_kit', 'mine', 'grenade', 'medkit', 'repair_kit', 'machete']);
 
 const SHOP_PRICE_OVERRIDES = {
   knife: 130, crowbar: 80, wooden_bat: 50,
@@ -286,9 +289,10 @@ export function normalizeRaidProfile(profile) {
     }
     normalized.stashStackVersion = 1;
   }
-  const retained=item=>item?.kind === 'weapon' && item.key === 'machete' ? { ...item, kind: 'melee' } : item?.kind==='material'&&REMOVED_MATERIAL_KEYS.includes(item.key)?null:resolveBlueprint(item, normalized.shopBlueprints);
-  normalized.stash = splitOversizedStacks((normalized.stash ?? []).map(retained));
-  if(normalized.kit){normalized.kit={...normalized.kit};for(const key of ['itemSlots','handSlots'])if(normalized.kit[key])normalized.kit[key]=key==='itemSlots'?splitOversizedStacks(normalized.kit[key].map(retained)):normalized.kit[key].map(retained);}
+  const retained=item=>item?.kind === 'weapon' && item.key === 'machete' ? { ...item, kind: 'melee' } : item?.kind==='material'&&REMOVED_MATERIAL_KEYS.includes(item.key)?null:resolveBlueprint(item?.kind === 'material' && item.key === 'upgrade_kit' ? normalizeMaterialItem(item) : item, normalized.shopBlueprints);
+  const retainAtBase = item => isCarKeyItem(item) ? null : retained(item);
+  normalized.stash = splitOversizedStacks((normalized.stash ?? []).map(retainAtBase));
+  if(normalized.kit){normalized.kit={...normalized.kit};for(const key of ['itemSlots','handSlots','equipmentSlots'])if(normalized.kit[key])normalized.kit[key]=key==='itemSlots'?splitOversizedStacks(normalized.kit[key].map(retainAtBase)):normalized.kit[key].map(retainAtBase);}
   return migrateCash(normalized);
 }
 

@@ -45,7 +45,7 @@ export const CHEST_ROWS = 2;
 export const CHEST_VARIANTS = ['chest_wood', 'chest_metal', 'chest_rust', 'chest_moss'];
 
 /** Crafting materials that chests can roll. */
-export const CHEST_MATERIAL_KEYS = MATERIAL_KEYS.filter((key) => !key.endsWith('_kit'));
+export const CHEST_MATERIAL_KEYS = MATERIAL_KEYS.filter((key) => !key.endsWith('_kit') || key === 'car_repair_kit');
 
 const CHEST_LOOT_KEYS = CHEST_MATERIAL_KEYS;
 
@@ -141,7 +141,7 @@ const LOOT_ENTRIES = [
     "max": 1
   },
   {
-    "key": "upgrade_kit",
+    "key": "car_repair_kit",
     "rarity": "rare",
     "min": 1,
     "max": 1
@@ -364,7 +364,7 @@ export function rollChestLoot(variant = 'chest_wood', night = false) {
     slots[0] = rareRoll < (night ? 0.10 : 0.05)
       ? { kind: 'weapon', key, ammo: WEAPONS[key].magSize, durability: 70 + Math.floor(Math.random() * 21) }
       : rareRoll < (night ? 0.42 : 0.29)
-        ? resolveBlueprint({ kind: 'material', key: 'blueprint', blueprintWeapon: key, amount: 1 })
+        ? resolveBlueprint({ kind: 'material', key: 'blueprint', amount: 1 })
         : { kind: 'material', key: 'military_comp', amount: 1 };
     slots[1]={kind:'ammo',ammoType:WEAPONS[key].ammoType??(key==='m24'?'sniper':'rifle'),amount:30};
     if (Math.random() < (night ? 0.16 : 0.08)) {
@@ -483,7 +483,8 @@ export function getItemDescription(item) {
     if (item.key === 'blueprint_old') return 'Already studied blueprint. Valuable to traders.';
     if (item.key === 'repair_kit') return 'Repairs firearms and melee weapons.';
     if (item.key === 'sewing_kit') return 'Repairs clothing and backpacks.';
-    if (item.key === 'upgrade_kit') return 'Upgrade kit.';
+    if (item.key === 'car_repair_kit') return 'Restores 40% of a nearby car’s maximum health.';
+    if (item.key === 'car_keys') return 'Unlocks cars for this raid.';
     if (item.key === 'fuel') return 'Fuel for vehicles.';
     return 'Valuable. Sell in the safe zone.';
   }
@@ -560,7 +561,7 @@ export function chestSpriteName(variant) {
 
 const DISPLAY_RARE_ITEMS = new Set([
   'fire_axe', 'metal_bat', 'machete', 'grenade', 'mine', 'vaccine',
-  'radar', 'binoculars', 'generator', 'key', 'electrical_trans', 'upgrade_kit',
+  'radar', 'binoculars', 'generator', 'key', 'electrical_trans', 'car_repair_kit',
 ]);
 const DISPLAY_UNCOMMON_ITEMS = new Set([
   'knife', 'crowbar', 'nailed_bat', 'axe', 'shovel', 'molotov', 'flare',

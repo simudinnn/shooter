@@ -1,4 +1,5 @@
 import { resolveBlueprint } from './blueprints.js';
+import { isCarKeyItem } from './materials.js';
 import { doorAccessError, isAccessItem } from './doorAccess.js';
 import { loadStructures, generateStructureMap } from './structures.js';
 import { driveCarFrame, driveCarSortZ, driveCarBlastLift } from './parkedCar.js';
@@ -652,7 +653,7 @@ class Game {
     this._deploying = true;
     try {
       const previewMap = new URLSearchParams(location.search).get('map') === 'freight-yard';
-      const response = await fetch(previewMap ? './maps/freight-yard.json' : './maps/raid-map.json', { cache: 'no-store' });
+      const response = await fetch(previewMap ? './maps/raid-map_chat.json' : './maps/raid-map.json', { cache: 'no-store' });
       if (!response.ok) throw new Error('Map file could not be loaded.');
       raidMap = parseRaidMap(await response.json());
     } catch (error) {
@@ -813,6 +814,7 @@ class Game {
     const itemKey = (item) => item.kind + ':' + (item.key ?? item.ammoType ?? '');
     const slots = (kit) => [...kit.itemSlots, ...kit.handSlots, ...kit.equipmentSlots].filter(Boolean);
     for (const item of slots(carried)) {
+      if (extracted && isCarKeyItem(item)) continue;
       const key = itemKey(item);
       const existing = totals.get(key);
       totals.set(key, { ...item, amount: (existing?.amount ?? 0) + (item.amount ?? 1) });
@@ -1623,8 +1625,14 @@ class Game {
     this._interactHighlight = null;
 
     if (raidMap) {
+      const carKeysChest = this.world.mapChests[Math.floor(Math.random() * this.world.mapChests.length)];
       for (const chest of this.world.mapChests) {
-        this.chests.restoreInBuilding({ ...chest, slots: rollChestLoot(chest.variant, this.world.nightRaid) }, {}, {...chest,authored:true});
+        const slots = rollChestLoot(chest.variant, this.world.nightRaid);
+        if (chest === carKeysChest) {
+          const empty = slots.indexOf(null);
+          slots[Math.max(0, empty)] = { kind: 'material', key: 'car_keys', amount: 1 };
+        }
+        this.chests.restoreInBuilding({ ...chest, slots }, {}, { ...chest, authored: true });
       }
       for (const { x, y, item } of raidMap.layers.loot) {
         this.groundDrops.dropAt((x + 0.5) * TILE, (y + 0.5) * TILE, resolveBlueprint(item, this.world.shopBlueprints), null, { preserve: true, exact: true });
@@ -2625,7 +2633,10 @@ class Game {
         if (suppliesRoll >= 0.12 && suppliesRoll < 0.24) loot.push({ kind: 'consumable', key: 'armor_plate', amount: 1 });
         else if (suppliesRoll >= 0.24 && suppliesRoll < 0.38) loot.push({ kind: 'throwable', key: 'molotov', amount: 1 });
         else if (suppliesRoll >= 0.38 && suppliesRoll < 0.7) loot.push({ kind: 'material', key: 'cash', amount: 12 + Math.floor(Math.random() * 29) });
-        for (const item of loot) this.groundDrops.dropAt(robot.x, robot.z, item, null, { preserve: true });
+        for (const item of loot) {
+          const reward = resolveBlueprint(item, this.world.shopBlueprints);
+          this.groundDrops.dropAt(robot.x, robot.z, reward, null, { preserve: true });
+        }
         const index = this.robots.indexOf(robot);
         if (index >= 0) this.robots.splice(index, 1);
         return true;
@@ -2905,6 +2916,11 @@ class Game {
       && Math.hypot(prop.x - this.player.x, prop.z - this.player.z) <= 5) ?? null;
   }
 
+  _carRequiresKeys(car) {
+    return car?.locked && !this.player.itemSlots.some((item, index) =>
+      isCarKeyItem(item) && this.player.isItemSlotUnlocked(index));
+  }
+
   _toggleDriveCar() {
     if (this._isSpawnRevealActive() || this._panelOpen()) return false;
     const car = this.drivenCar;
@@ -2935,10 +2951,15 @@ class Game {
     }
     const nearby = this._nearbyDriveCar();
     if (!nearby) return false;
+    if (this._carRequiresKeys(nearby)) {
+      this.items.setPickupMsg('Car Keys required.', { error: true });
+      return true;
+    }
     this._lowerBinoculars();
     this.heldThrowable = null;
     this.player.cancelReload(performance.now() / 1000);
     this.mouseDown = false;
+    nearby.locked = false;
     this.drivenCar = nearby;
     nearby.driverExited = false;
     this._clearKeyboardInput();
@@ -2971,7 +2992,11 @@ class Game {
       return;
     }
 
-    const turn = -Math.max(-1, Math.min(1, moveX)) * Math.sign(car.speed);
+    const turn = this.mobile
+      ? (Math.hypot(moveX, moveZ) > MOBILE_STICK_DEADZONE
+        ? this._angleDelta(car.angle, Math.atan2(-moveX, -moveZ) + (car.speed < 0 ? Math.PI : 0))
+        : 0)
+      : -Math.max(-1, Math.min(1, moveX)) * Math.sign(car.speed);
     const steering = 2.8 * Math.min(1, Math.abs(car.speed) / 8) * (1 - 0.45 * Math.abs(car.speed) / maxForwardSpeed);
     const travel = car.speed * dt;
     const steps = Math.max(1, Math.ceil(Math.abs(travel) / 0.3));
@@ -3130,21 +3155,26 @@ class Game {
     }
   }
 
-  refuelCar(index) {
+  serviceCar(index) {
     const player = this.player;
     const item = player.itemSlots[index];
-    if (item?.kind !== 'material' || item.key !== 'fuel' || !player.isItemSlotUnlocked(index)) return false;
+    if (item?.kind !== 'material' || !['fuel', 'car_repair_kit'].includes(item.key)
+      || !player.isItemSlotUnlocked(index)) return false;
     const car = this.drivenCar?.health > 0 ? this.drivenCar : this.world.driveCars?.find(
       prop => prop.health > 0 && Math.hypot(prop.x - player.x, prop.z - player.z) <= 5,
     );
-    if (!car || car.fuel >= 100) {
-      this.items.setPickupMsg(car ? 'Fuel tank is full.' : 'Move closer to a car.', { error: true });
+    const repair = item.key === 'car_repair_kit';
+    const stat = repair ? 'health' : 'fuel';
+    const max = repair ? car?.maxHealth : 100;
+    if (!car || car[stat] >= max) {
+      const message = !car ? 'Move closer to a working car.' : repair ? 'Car is at full health.' : 'Fuel tank is full.';
+      this.items.setPickupMsg(message, { error: true });
       return false;
     }
-    car.fuel = Math.min(100, car.fuel + 45);
+    car[stat] = Math.min(max, car[stat] + (repair ? max * 0.4 : 45));
     player.itemSlots[index] = item.amount > 1 ? { ...item, amount: item.amount - 1 } : null;
-    this.audio.cue('containerOpen');
-    this.items.setPickupMsg('Car refueled.');
+    this.audio.cue(repair ? 'repair' : 'containerOpen');
+    this.items.setPickupMsg(repair ? 'Car repaired.' : 'Car refueled.');
     return true;
   }
 
@@ -4129,7 +4159,11 @@ class Game {
     }
     roof.shade = room === undefined ? Math.max(0, roof.shade - roofStep) : Math.min(1, roof.shade + roofStep);
     roof.time = roofTime;
-    const gridPoint = worldToScreen;
+    const alignTileEdge = value => Math.round(value * this.renderScale) / this.renderScale;
+    const gridPoint = (x, z) => {
+      const point = worldToScreen(x, z);
+      return { x: alignTileEdge(point.x), y: alignTileEdge(point.y) };
+    };
     if (room !== undefined) roof.protectedRoom = room;
     const protectedRoom = roof.protectedRoom;
     const shadeRoomAt = (x, z) => {
@@ -4304,7 +4338,8 @@ class Game {
         draw: () => {
           const image = this.sprites.getBakedShadeBitmap(ctx, prop.image);
           if (prop.wall) {
-            ctx.drawImage(image, left, top, width, height);
+            const x = alignTileEdge(left), y = alignTileEdge(top);
+            ctx.drawImage(image, x, y, alignTileEdge(left + width) - x, alignTileEdge(top + height) - y);
           } else {
             const fade = this._treeFadeAlpha.get(prop)?.alpha ?? 1;
             const previousAlpha = ctx.globalAlpha;
@@ -4326,7 +4361,10 @@ class Game {
           if (prop.corner) {
             const edge = prop.corner;
             const x = left + edge.x * nativeScale;
-            ctx.drawImage(edge.image, x, top, edge.width * nativeScale, edge.height * nativeScale);
+            const edgeX = alignTileEdge(x), edgeY = alignTileEdge(top);
+            ctx.drawImage(edge.image, edgeX, edgeY,
+              alignTileEdge(x + edge.width * nativeScale) - edgeX,
+              alignTileEdge(top + edge.height * nativeScale) - edgeY);
           }
         },
       });
@@ -4511,6 +4549,11 @@ class Game {
           const overlayBase = sheet.replace(/^raider_(idle|walk|run)[1-3]$/, 'player_$1');
           if (robot.backpackSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.backpackSprite, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
           if (robot.vestSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.vestSprite, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
+          if (robot.isBandaging) {
+            this.sprites.drawGroundItem(ctx, 'small_bandage', point.x + (flip ? -10 : 10),
+              point.y + 8, 15, 0, null, 0, flip);
+            return;
+          }
           const gun = WEAPONS[robot.weaponKey];
           if (gun) {
             const aim = gunAimTransform(robot.angle, flip);
@@ -5327,7 +5370,8 @@ class Game {
     const window = this._getInteractWindow(!this.mobile);
     const mbInteract = document.getElementById('mb-interact');
     this.el.mobileControls?.classList.toggle('is-driving', Boolean(this.drivenCar));
-    const fuelCar = this.drivenCar ?? this._nearbyDriveCar();
+    const nearbyCar = this.drivenCar ? null : this._nearbyDriveCar();
+    const fuelCar = this.drivenCar ?? nearbyCar;
     const fuelHud = this._fuelHud ??= document.getElementById('car-fuel');
     fuelHud.hidden = !fuelCar;
     const condition = this._carHealthHud ??= document.getElementById('car-condition');
@@ -5343,8 +5387,10 @@ class Game {
       condition.querySelector('.car-meter-fill').style.width = `${health}%`;
       this._setPixelText(condition.querySelector('span'), `${Math.ceil(health)}%`, PIXEL_TEXT_SCALE_SM);
     }
-    const carAction = this.drivenCar ? 'Exit car' : this._nearbyDriveCar() ? 'Drive car' : null;
-    const mobileAction = carAction ? ['open_door', carAction] : canCallHatch ? ['pick_up', 'Call extract']
+    const keysRequired = this._carRequiresKeys(nearbyCar);
+    const carAction = this.drivenCar ? 'Exit car' : nearbyCar ? 'Drive car' : null;
+    const mobileAction = carAction ? (keysRequired ? ['car_keys', 'Car Keys required'] : ['open_door', carAction])
+      : canCallHatch ? ['pick_up', 'Call extract']
       : window ? ['jump_through_window', 'Climb through window']
       : canToggleDoor && !lockedLabel ? ['open_door', interactDoor.doorOpen ? 'Close door' : 'Open door']
       : canOpenChestMobile || canOpenCorpseMobile || canPickupDropMobile ? ['pick_up', 'Loot'] : null;
@@ -5370,33 +5416,38 @@ class Game {
       if (mobileAction) {
         const [icon, label] = mobileAction;
         const img = mbInteract.querySelector('img');
-        const src = 'assets/ui/actions/' + icon + '.png';
+        const src = icon === 'car_keys' ? getItemIconSrc({ kind: 'material', key: icon }) : 'assets/ui/actions/' + icon + '.png';
         if (img.getAttribute('src') !== src) img.src = src;
         if (mbInteract.title !== label) mbInteract.title = label;
       }
     }
 
-    const showPrompt = !this.mobile && (carAction || canCallHatch || window || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
+    const showPrompt = !this._isSpawnRevealActive() && (keysRequired
+      || (!this.mobile && (carAction || canCallHatch || window || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop)));
     const prompt = this.el.interactPrompt;
     prompt.classList.toggle('hidden', !showPrompt);
     if (showPrompt) {
       const doorVerb = interactDoor?.doorOpen ? 'close' : 'open';
-      const text = carAction ? 'to ' + carAction.toLowerCase() : canCallHatch ? 'to call extract' : window ? 'to jump through window' : canToggleDoor
+      const text = keysRequired ? 'Car Keys required' : carAction ? 'to ' + carAction.toLowerCase() : canCallHatch ? 'to call extract' : window ? 'to jump through window' : canToggleDoor
         ? (lockedLabel ?? ('to ' + doorVerb + ' door'))
         : canOpenCorpse ? 'to loot' : pickupDrop ? pickupDrop.label : 'to open';
-      const action = carAction || canCallHatch ? 'e' : window ? 'space' : canToggleDoor && lockedLabel ? '' : 'right_click';
+      const action = keysRequired ? 'car_keys' : carAction || canCallHatch ? 'e' : window ? 'space' : canToggleDoor && lockedLabel ? '' : 'right_click';
       if (prompt.dataset.text !== text || prompt.dataset.action !== action) {
-        const icon = document.createElement('span');
-        icon.className = 'raid-action-prompt-icon';
+        const icon = document.createElement(keysRequired ? 'img' : 'span');
+        icon.className = keysRequired ? 'car-key-prompt-icon' : 'raid-action-prompt-icon';
+        if (keysRequired) {
+          icon.src = getItemIconSrc({ kind: 'material', key: 'car_keys' });
+          icon.alt = '';
+        }
         icon.setAttribute('aria-hidden', 'true');
         const label = document.createElement('span');
         setElementPixelText(label, text, PIXEL_TEXT_SCALE);
         prompt.replaceChildren(...(action ? [icon, label] : [label]));
         prompt.dataset.text = text;
         prompt.dataset.action = action;
-        prompt.setAttribute('aria-label', (action === 'e' ? 'E ' : action === 'space' ? 'Space ' : action ? 'Right click ' : '') + text);
+        prompt.setAttribute('aria-label', (action === 'e' ? 'E ' : action === 'space' ? 'Space ' : action === 'right_click' ? 'Right click ' : '') + text);
       }
-      const car = this.drivenCar;
+      const car = fuelCar;
       const point = car && this._worldToScreen(car.x, car.z);
       const anchor = point && this._internalScreenToClient(point.x, point.y + car.stackHalfDepth * PPU);
       prompt.style.left = (anchor?.x ?? this.mouse.clientX) + 'px';
