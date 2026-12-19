@@ -1,4 +1,5 @@
-import { DRIVE_CAR_SHEET, DRIVE_CAR_COLOR_SHEET, DRIVE_CAR_WRECK_SHEET, DRIVE_CAR_BRUSHES, DRIVE_WIDTH, DRIVE_DEPTH, driveCarBrushAngle, driveCarFrame, paintDriveCarSheet, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from './parkedCar.js';
+import { DRIVE_CAR_SHEET, DRIVE_CAR_COLOR_SHEET, DRIVE_CAR_WRECK_SHEET, DRIVE_CAR_BRUSHES, DRIVE_WIDTH, driveCarBrushAngle, driveCarFrame, paintDriveCarSheet, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from './parkedCar.js';
+import { PICKUP_SHEET, PICKUP_COLOR_SHEET, PICKUP_WRECK_SHEET, PICKUP_BRUSHES } from './parkedCar.js';
 import { isTieredItem } from './containers.js';
 import { materialSpritePath } from './materials.js';
 import { canonicalAsset, canonicalGround, BASE_GRASS_ASSET, GRASS_OVERLAY_ASSET, floorTileLayout, drawFloorTile } from './assetPaths.js';
@@ -69,6 +70,7 @@ export function mapAssetPath(asset) { return canonicalAsset(asset).split('#')[0]
 export function mapBrushes(asset) {
   if (asset === PARKED_CAR_SHEET) return PARKED_CAR_BRUSHES;
   if (asset === DRIVE_CAR_SHEET) return DRIVE_CAR_BRUSHES;
+  if (asset === PICKUP_SHEET) return PICKUP_BRUSHES;
   if (/\/doors\/closed_wood\.png$/i.test(asset)) return [asset,asset+'#locked'];
   if (/\/doors\/(?:closed|open)_keycard\.png$/i.test(asset)) return [asset,asset+'#tier1',asset+'#tier2',asset+'#tier3'];
   if (/\/walls\/wall_ew\.png$/i.test(asset)) return [asset + '#west', asset + '#east'];
@@ -117,7 +119,7 @@ export function isMapLayerAsset(layer, asset) {
   if (layer === 'tiles') return /^assets\/(world\/floor|buildings\/floor\/)/i.test(path);
   if (layer === 'roofs') return isRoofAsset(path);
   if (layer === 'loot') return /^assets\/items\//i.test(path);
-  return path === PARKED_CAR_SHEET || path === DRIVE_CAR_SHEET || /^assets\/(?:world\/(?:fol+iage|hatch_closed\.png$)|buildings\/(?:walls|windows|doors|misc|chests|fences|masks|fol+iage)\/)/i.test(path);
+  return path === PARKED_CAR_SHEET || path === DRIVE_CAR_SHEET || path === PICKUP_SHEET || /^assets\/(?:world\/(?:fol+iage|hatch_closed\.png$)|buildings\/(?:walls|windows|doors|misc|chests|fences|masks|fol+iage)\/)/i.test(path);
 }
 
 export function parseRaidMap(data) {
@@ -234,6 +236,10 @@ export class AuthoredRaidWorld extends World {
       if (path === DRIVE_CAR_SHEET) {
         assets.add(DRIVE_CAR_COLOR_SHEET);
         assets.add(DRIVE_CAR_WRECK_SHEET);
+      }
+      if (path === PICKUP_SHEET) {
+        assets.add(PICKUP_COLOR_SHEET);
+        assets.add(PICKUP_WRECK_SHEET);
       }
       if (mapCornerLayout(asset)) assets.add(sideWall);
       if (/\/windows\//i.test(path)) {
@@ -525,10 +531,12 @@ export class AuthoredRaidWorld extends World {
     const path = mapAssetPath(asset);
     const source = images.get(path);
     const driveAngle = driveCarBrushAngle(asset);
-    const driveSheet = path === DRIVE_CAR_SHEET
-      ? paintDriveCarSheet(source, images.get(DRIVE_CAR_COLOR_SHEET)) : null;
+    const pickup = path === PICKUP_SHEET;
+    const vehicle = pickup || path === DRIVE_CAR_SHEET;
+    const driveSheet = vehicle
+      ? paintDriveCarSheet(source, images.get(pickup ? PICKUP_COLOR_SHEET : DRIVE_CAR_COLOR_SHEET)) : null;
     const driveFrame = driveCarFrame(driveSheet, driveAngle);
-    if (path === DRIVE_CAR_SHEET && !driveFrame) return;
+    if (vehicle && !driveFrame) return;
     const isStack = path === PARKED_CAR_SHEET || Boolean(driveFrame);
     const image = driveFrame?.image ?? (isStack ? parkedCarBitmap(source, asset) : source);
     if (!image) return;
@@ -550,9 +558,11 @@ export class AuthoredRaidWorld extends World {
       || /\/doors\//i.test(path) && !door));
     const prop = { ...position, image, asset, layout, tree, wall, plane: entry.plane, collision, ySort: mapPropYSort(entry) };
     if (driveFrame) Object.assign(prop, {
-      driveSheet, driveFrame, angle: driveAngle, speed: 0, fuel: 60, health: 250, maxHealth: 250,
+      driveSheet, driveFrame, angle: driveAngle, speed: 0, fuel: 60,
+      health: pickup ? 315 : 250, maxHealth: pickup ? 315 : 250,
+      maxSpeed: pickup ? 19 : 24, pickup,
       locked: true,
-      wreckSheet: images.get(DRIVE_CAR_WRECK_SHEET),
+      wreckSheet: images.get(pickup ? PICKUP_WRECK_SHEET : DRIVE_CAR_WRECK_SHEET),
       impactCooldowns: new WeakMap(),
     });
     if (isStack) prop.stackHalfDepth = stackDepth * TILE / 32;
@@ -654,7 +664,7 @@ export class AuthoredRaidWorld extends World {
     if (driveFrame) Object.assign(obstacle, {
       blocksVision: false,
       halfW: DRIVE_WIDTH * pixel / 2,
-      halfH: DRIVE_DEPTH * pixel / 2,
+      halfH: driveSheet.width * pixel / 2,
       angle: driveAngle,
     });
     this.addDynamicObstacle(obstacle);

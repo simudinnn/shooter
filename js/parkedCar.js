@@ -4,6 +4,9 @@ export const PARKED_CAR_SHEET = 'assets/buildings/stacks/parked_car.png';
 export const DRIVE_CAR_SHEET = 'assets/buildings/stacks/car.png';
 export const DRIVE_CAR_COLOR_SHEET = 'assets/buildings/stacks/car_color.png';
 export const DRIVE_CAR_WRECK_SHEET = 'assets/buildings/stacks/car_explode.png';
+export const PICKUP_SHEET = 'assets/buildings/stacks/pickup.png';
+export const PICKUP_COLOR_SHEET = 'assets/buildings/stacks/pickup_color.png';
+export const PICKUP_WRECK_SHEET = 'assets/buildings/stacks/pickup_explode.png';
 export const PARKED_CAR_BRUSHES = [PARKED_CAR_SHEET,
   ...[90, 180, 270].map(degrees => PARKED_CAR_SHEET + '#' + degrees)];
 
@@ -51,14 +54,15 @@ export function parkedCarBitmap(sheet, asset = PARKED_CAR_SHEET) {
 
 export const DRIVE_CAR_BRUSHES = [DRIVE_CAR_SHEET,
   ...[90, 180, 270].map(degrees => DRIVE_CAR_SHEET + '#' + degrees)];
+export const PICKUP_BRUSHES = [PICKUP_SHEET,
+  ...[90, 180, 270].map(degrees => PICKUP_SHEET + '#' + degrees)];
 
 export function driveCarBrushAngle(asset) {
-  return Math.max(0, DRIVE_CAR_BRUSHES.indexOf(asset)) * Math.PI / 2;
+  return Math.max(0, DRIVE_CAR_BRUSHES.indexOf(asset), PICKUP_BRUSHES.indexOf(asset)) * Math.PI / 2;
 }
 
 export const DRIVE_DEPTH = 31;
 export const DRIVE_WIDTH = 16;
-const DRIVE_LAYERS = 10;
 const DRIVE_ANGLES = 64;
 const driveCache = new WeakMap();
 const paintCache = new WeakMap();
@@ -68,7 +72,8 @@ const CAR_PAINTS = [
 ];
 
 export function paintDriveCarSheet(base, mask) {
-  if (!isDriveCarSheet(base) || !isDriveCarSheet(mask)) return base;
+  if (!isDriveCarSheet(base) || !isDriveCarSheet(mask)
+    || base.width !== mask.width || base.height !== mask.height) return base;
   let variants = paintCache.get(base);
   if (!variants || variants.mask !== mask) {
     variants = { mask, sheets: new Map() };
@@ -104,7 +109,8 @@ export function driveCarBlastLift(elapsed) {
 }
 
 export function isDriveCarSheet(sheet) {
-  return sheet?.width === DRIVE_DEPTH && sheet.height === DRIVE_WIDTH * DRIVE_LAYERS;
+  return Boolean(sheet && [DRIVE_DEPTH, 33].includes(sheet.width)
+    && sheet.height >= DRIVE_WIDTH && sheet.height % DRIVE_WIDTH === 0);
 }
 
 /** Midpoint of the car footprint at the actor's screen column. */
@@ -134,9 +140,10 @@ export function driveCarFrame(sheet, angle) {
   const heading = turn * 2 * Math.PI / DRIVE_ANGLES;
   const cos = Math.abs(Math.cos(heading));
   const sin = Math.abs(Math.sin(heading));
-  const width = Math.ceil(DRIVE_WIDTH * cos + DRIVE_DEPTH * sin - 1e-8);
-  const depth = Math.ceil(DRIVE_WIDTH * sin + DRIVE_DEPTH * cos - 1e-8);
-  const layers = DRIVE_LAYERS;
+  const length = sheet.width;
+  const width = Math.ceil(DRIVE_WIDTH * cos + length * sin - 1e-8);
+  const depth = Math.ceil(DRIVE_WIDTH * sin + length * cos - 1e-8);
+  const layers = sheet.height / DRIVE_WIDTH;
   // The new sheet points right. The driving coordinate system starts facing up.
   const spriteAngle = -heading - Math.PI / 2;
   const canvas = document.createElement('canvas');
@@ -152,14 +159,14 @@ export function driveCarFrame(sheet, angle) {
   for (let layer = 0; layer < layers; layer++) {
     ctx.setTransform(1, 0, 0, 1, width / 2, depth / 2 + layers - 1 - layer);
     ctx.rotate(spriteAngle);
-    ctx.drawImage(sheet, 0, layer * DRIVE_WIDTH, DRIVE_DEPTH, DRIVE_WIDTH,
-      -DRIVE_DEPTH / 2, -DRIVE_WIDTH / 2, DRIVE_DEPTH, DRIVE_WIDTH);
+    ctx.drawImage(sheet, 0, layer * DRIVE_WIDTH, length, DRIVE_WIDTH,
+      -length / 2, -DRIVE_WIDTH / 2, length, DRIVE_WIDTH);
     if (layer % 2 !== 0) continue;
     const offset = layer / 2 + 1;
     shade.setTransform(1, 0, 0, 1, width / 2 + offset, depth / 2 + offset);
     shade.rotate(spriteAngle);
-    shade.drawImage(sheet, 0, layer * DRIVE_WIDTH, DRIVE_DEPTH, DRIVE_WIDTH,
-      -DRIVE_DEPTH / 2, -DRIVE_WIDTH / 2, DRIVE_DEPTH, DRIVE_WIDTH);
+    shade.drawImage(sheet, 0, layer * DRIVE_WIDTH, length, DRIVE_WIDTH,
+      -length / 2, -DRIVE_WIDTH / 2, length, DRIVE_WIDTH);
   }
   shade.resetTransform();
   shade.globalCompositeOperation = 'source-in';

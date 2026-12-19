@@ -484,7 +484,7 @@ export function getItemDescription(item) {
     if (item.key === 'repair_kit') return 'Repairs firearms and melee weapons.';
     if (item.key === 'sewing_kit') return 'Repairs clothing and backpacks.';
     if (item.key === 'car_repair_kit') return 'Restores 40% of a nearby car’s maximum health.';
-    if (item.key === 'car_keys') return 'Unlocks cars for this raid.';
+    if (item.key === 'car_keys') return 'Unlocks one vehicle for this raid. Consumed on use.';
     if (item.key === 'fuel') return 'Fuel for vehicles.';
     return 'Valuable. Sell in the safe zone.';
   }

@@ -2917,7 +2917,11 @@ class Game {
   }
 
   _carRequiresKeys(car) {
-    return car?.locked && !this.player.itemSlots.some((item, index) =>
+    return car?.locked && this._findCarKeySlot() < 0;
+  }
+
+  _findCarKeySlot() {
+    return this.player.itemSlots.findIndex((item, index) =>
       isCarKeyItem(item) && this.player.isItemSlotUnlocked(index));
   }
 
@@ -2951,15 +2955,23 @@ class Game {
     }
     const nearby = this._nearbyDriveCar();
     if (!nearby) return false;
-    if (this._carRequiresKeys(nearby)) {
-      this.items.setPickupMsg('Car Keys required.', { error: true });
+    if (nearby.locked) {
+      const index = this._findCarKeySlot();
+      if (index < 0) {
+        this.items.setPickupMsg('Car Keys required.', { error: true });
+        return true;
+      }
+      const key = this.player.itemSlots[index];
+      this.player.itemSlots[index] = key.amount > 1 ? { ...key, amount: key.amount - 1 } : null;
+      nearby.locked = false;
+      this.audio.cue('unlock');
+      this.items.setPickupMsg(nearby.pickup ? 'Pickup unlocked.' : 'Car unlocked.');
       return true;
     }
     this._lowerBinoculars();
     this.heldThrowable = null;
     this.player.cancelReload(performance.now() / 1000);
     this.mouseDown = false;
-    nearby.locked = false;
     this.drivenCar = nearby;
     nearby.driverExited = false;
     this._clearKeyboardInput();
@@ -2975,7 +2987,7 @@ class Game {
     const brakePedal = acceptInput && !this.mobile && this.keys.Space;
     const throttle = !acceptInput || brakePedal ? 0
       : this.mobile ? (this.driveBrakeHeld ? -1 : Number(this.driveGasHeld ?? false)) : -moveZ;
-    const maxForwardSpeed = 24;
+    const maxForwardSpeed = car.maxSpeed ?? 24;
     const blocked = throttle > 0 && Math.abs(car.speed) < 0.01 && this._zombiesBlockCar(car);
     const engineOn = car.fuel > 0 && car.health > 0;
     const targetSpeed = engineOn && !blocked ? throttle * (throttle < 0 ? 8 : maxForwardSpeed) : 0;
@@ -5388,7 +5400,9 @@ class Game {
       this._setPixelText(condition.querySelector('span'), `${Math.ceil(health)}%`, PIXEL_TEXT_SCALE_SM);
     }
     const keysRequired = this._carRequiresKeys(nearbyCar);
-    const carAction = this.drivenCar ? 'Exit car' : nearbyCar ? 'Drive car' : null;
+    const vehicleName = fuelCar?.pickup ? 'pickup' : 'car';
+    const carAction = this.drivenCar ? 'Exit ' + vehicleName
+      : nearbyCar ? (nearbyCar.locked ? 'Unlock ' : 'Drive ') + vehicleName : null;
     const mobileAction = carAction ? (keysRequired ? ['car_keys', 'Car Keys required'] : ['open_door', carAction])
       : canCallHatch ? ['pick_up', 'Call extract']
       : window ? ['jump_through_window', 'Climb through window']

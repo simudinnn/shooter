@@ -1,5 +1,5 @@
 import { loadMapCatalog } from './map-catalog.js';
-import { DRIVE_CAR_SHEET, DRIVE_CAR_BRUSHES, driveCarBrushAngle, driveCarFrame, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from '../js/parkedCar.js';
+import { DRIVE_CAR_SHEET, DRIVE_CAR_BRUSHES, PICKUP_SHEET, PICKUP_BRUSHES, driveCarBrushAngle, driveCarFrame, PARKED_CAR_SHEET, PARKED_CAR_BRUSHES, parkedCarBitmap, parkedCarDepth, parkedCarLayout } from '../js/parkedCar.js';
 import { canonicalAsset, canonicalGround, BASE_GRASS_ASSET, floorTileLayout, drawFloorTile } from '../js/assetPaths.js';
 import { validateStructure } from '../js/structures.js';
 import { ChestManager } from '../js/chests.js';
@@ -59,20 +59,20 @@ function imageFor(asset) {
 }
 
 function isCarBrush(asset) {
-  return PARKED_CAR_BRUSHES.includes(asset) || DRIVE_CAR_BRUSHES.includes(asset);
+  return PARKED_CAR_BRUSHES.includes(asset) || DRIVE_CAR_BRUSHES.includes(asset) || PICKUP_BRUSHES.includes(asset);
 }
 
 function carDepth(asset) {
   const sheet = imageFor(asset);
   if (!sheet.naturalWidth) return 16;
-  return mapAssetPath(asset) === DRIVE_CAR_SHEET
+  return [DRIVE_CAR_SHEET, PICKUP_SHEET].includes(mapAssetPath(asset))
     ? driveCarFrame(sheet, driveCarBrushAngle(asset))?.depth : parkedCarDepth(asset, sheet);
 }
 
 function propImageFor(asset) {
   const source = imageFor(asset);
   if (!source.naturalWidth) return null;
-  if (mapAssetPath(asset) === DRIVE_CAR_SHEET) return driveCarFrame(source, driveCarBrushAngle(asset))?.image;
+  if ([DRIVE_CAR_SHEET, PICKUP_SHEET].includes(mapAssetPath(asset))) return driveCarFrame(source, driveCarBrushAngle(asset))?.image;
   return mapAssetPath(asset) === PARKED_CAR_SHEET ? parkedCarBitmap(source, asset) : source;
 }
 
@@ -582,7 +582,7 @@ async function init() {
     } else if (event.code === 'KeyR' && !event.repeat && !event.ctrlKey && !event.metaKey
       && !event.target.matches('input, select, textarea') && !stroke && !drag && !groupDrag) {
       const rotate = asset => {
-        const brushes = DRIVE_CAR_BRUSHES.includes(asset) ? DRIVE_CAR_BRUSHES : PARKED_CAR_BRUSHES;
+        const brushes = mapBrushes(mapAssetPath(asset));
         return brushes[(brushes.indexOf(asset) + 1) % brushes.length];
       };
       const changes = new Map();
