@@ -5730,7 +5730,9 @@ body.game-active.mobile-ui #hud-bottom-left {
 }
 body.game-active.mobile-ui #health-panel {
   width: min(168px, calc(100dvw - var(--mobile-pause-size) - var(--mobile-gutter) * 3 - 18px));
+  order: -2;
 }
+body.game-active.mobile-ui #hud-bottom-left > #car-condition { order: -1; }
 body.game-active.mobile-ui #mobile-actions > .mb-btn {
   box-sizing: border-box;
   width: var(--mobile-action-button-size);

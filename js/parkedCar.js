@@ -2,6 +2,7 @@ const DEPTH = 18;
 
 export const PARKED_CAR_SHEET = 'assets/buildings/stacks/parked_car.png';
 export const DRIVE_CAR_SHEET = 'assets/buildings/stacks/car.png';
+export const DRIVE_CAR_COLOR_SHEET = 'assets/buildings/stacks/car_color.png';
 export const DRIVE_CAR_WRECK_SHEET = 'assets/buildings/stacks/car_explode.png';
 export const PARKED_CAR_BRUSHES = [PARKED_CAR_SHEET,
   ...[90, 180, 270].map(degrees => PARKED_CAR_SHEET + '#' + degrees)];
@@ -60,6 +61,43 @@ export const DRIVE_WIDTH = 16;
 const DRIVE_LAYERS = 10;
 const DRIVE_ANGLES = 64;
 const driveCache = new WeakMap();
+const paintCache = new WeakMap();
+const CAR_PAINTS = [
+  [134, 154, 116], [168, 76, 63], [86, 128, 164], [207, 165, 88],
+  [164, 170, 172], [138, 108, 146], [76, 143, 137], [183, 118, 71],
+];
+
+export function paintDriveCarSheet(base, mask) {
+  if (!isDriveCarSheet(base) || !isDriveCarSheet(mask)) return base;
+  let variants = paintCache.get(base);
+  if (!variants || variants.mask !== mask) {
+    variants = { mask, sheets: new Map() };
+    paintCache.set(base, variants);
+  }
+  const index = Math.floor(Math.random() * CAR_PAINTS.length);
+  if (variants.sheets.has(index)) return variants.sheets.get(index);
+  const sheet = document.createElement('canvas');
+  sheet.width = base.width;
+  sheet.height = base.height;
+  const ctx = sheet.getContext('2d');
+  ctx.drawImage(mask, 0, 0);
+  const overlay = ctx.getImageData(0, 0, sheet.width, sheet.height);
+  const [red, green, blue] = CAR_PAINTS[index];
+  for (let i = 0; i < overlay.data.length; i += 4) {
+    if (overlay.data[i + 3] === 0) continue;
+    const shade = overlay.data[i] / 255;
+    overlay.data[i] = red * shade;
+    overlay.data[i + 1] = green * shade;
+    overlay.data[i + 2] = blue * shade;
+  }
+  ctx.putImageData(overlay, 0, 0);
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.drawImage(base, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  variants.sheets.set(index, sheet);
+  return sheet;
+}
+
 export function driveCarBlastLift(elapsed) {
   const progress = elapsed / 0.42;
   return progress > 0 && progress < 1 ? 17 * 4 * progress * (1 - progress) : 0;
