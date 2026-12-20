@@ -560,7 +560,7 @@ export class AuthoredRaidWorld extends World {
     if (driveFrame) Object.assign(prop, {
       driveSheet, driveFrame, angle: driveAngle, speed: 0, fuel: 60,
       health: pickup ? 315 : 250, maxHealth: pickup ? 315 : 250,
-      maxSpeed: pickup ? 19 : 24, pickup,
+      pickup,
       locked: true,
       wreckSheet: images.get(pickup ? PICKUP_WRECK_SHEET : DRIVE_CAR_WRECK_SHEET),
       impactCooldowns: new WeakMap(),

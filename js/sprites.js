@@ -189,6 +189,7 @@ const CORE_ASSETS = {
   particle_fire: 'assets/items/particles/particle_fire.png',
   cursor: 'assets/ui/cursor.png',
   cursor_melee: 'assets/ui/cursor_melee.png',
+  interaction_corners: 'assets/ui/interaction_corners.png',
   cursor_shotgun: 'assets/ui/cursor_shotgun.png',
   inv_cursor: 'assets/ui/inv_cursor.png',
   enemy_aggro: 'assets/ui/enemy_aggro.png',

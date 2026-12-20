@@ -3860,9 +3860,14 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
 }
 #pause-menu #raid-pause-challenges { padding: 8px 10px; border-block: 1px solid #95734570; }
 #pause-menu .menu-btn-stack { gap: 7px; align-items: stretch; }
-body.game-active :is(#hud-time, #health-bar-wrap, #interact-prompt) {
+body.game-active :is(#hud-time, #health-bar-wrap) {
   border-color: #ad8851aa;
   box-shadow: inset 0 0 0 1px #95734544;
+}
+body.game-active #interact-prompt {
+  border-color: transparent;
+  background: rgb(0 0 0 / 65%);
+  box-shadow: none;
 }
 #inventory :is(#inventory-panel, #chest-panel, #craft-panel) {
   outline: 1px solid #ad8851aa;
@@ -4097,6 +4102,12 @@ body.game-active :is(#hud-time, #health-bar-wrap, #interact-prompt) {
 
 #pack-radar { display:flex;align-items:center;gap:8px; }
 #pack-radar > img { width:36px;height:36px;object-fit:contain;image-rendering:pixelated; }
+body.game-active.mobile-ui #pack-radar {
+  position: fixed;
+  top: max(var(--mobile-gutter), env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+}
 
 /* Thin outlines follow the text colour for native UI text. Atlas labels are outlined when rendered. */
 :where(body,button,input,select,textarea,label,p,span,h1,h2,h3,h4,div) { text-shadow:.5px 0 color-mix(in srgb,currentColor 20%,black),-.5px 0 color-mix(in srgb,currentColor 20%,black),0 .5px color-mix(in srgb,currentColor 20%,black),0 -.5px color-mix(in srgb,currentColor 20%,black); }
@@ -4393,8 +4404,10 @@ body:has(#pause-menu:not(.hidden)) .menu-cursor-follow {width:40px;height:40px;}
 }
 body.mobile-ui .inv-context-menu {overflow-y:auto;overscroll-behavior:contain;}
 
-/* Mobile interaction hints leave the world unobstructed. */
-body.game-active.mobile-ui #interact-prompt:not([data-action="car_keys"]) { display: none !important; }
+body.game-active.mobile-ui #interact-prompt[data-action="credential-use"]:not(.hidden) {
+  pointer-events: auto;
+  touch-action: manipulation;
+}
 body.game-active.mobile-ui #pickup-status { bottom: auto; top: calc(100% + 18px); max-width: 84vw; }
 @keyframes interact-ready { 0%,100% { outline-color: #efb94c; outline-offset: 2px; } 50% { outline-color: #fff0ab; outline-offset: 5px; } }
 .mb-interact.mb-nearby { outline: 2px solid #efb94c; animation: interact-ready 1s ease-in-out infinite; }
@@ -5495,7 +5508,20 @@ body.mobile-ui #overlay #pause-menu .menu-btn-stack > button.ui-slice-button > .
   pointer-events: none;
 }
 #interact-prompt { gap: 8px; }
-.car-key-prompt-icon { width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
+.interact-prompt-image { width: 32px; height: 32px; flex: none; object-fit: contain; image-rendering: pixelated; }
+body.game-active.mobile-ui #interact-prompt {
+  padding: 4px 8px;
+  gap: 5px;
+}
+body.mobile-ui #interact-prompt .interact-prompt-image {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+body:not(.mobile-ui) #hud #interact-prompt .interact-prompt-image { zoom: var(--desktop-ui-scale, 1); }
+body.game-active.mobile-ui #mobile-controls #mb-interact.mb-credential .mb-action-icon { width: 42px; height: 42px; }
 .raid-action-prompt-icon {
   flex: none;
   width: 30px;
