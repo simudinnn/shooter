@@ -886,7 +886,7 @@ export class RaidBase {
   pixelLabel(element, label, width, fillColor) {
     element.setAttribute('aria-label', label);
     const options = { fillColor: fillColor ?? (element.matches('h2,h3,legend') ? '#e4ce9b' : undefined) };
-    if (element.matches('.raid-base-mission > p:last-of-type')) options.align = 'center';
+    if (element.matches('.raid-mission-description')) options.align = 'center';
     if (element.matches('button')) setElementPixelText(element, label, PIXEL_TEXT_SCALE, options);
     else if (width) setElementWrappedPixelText(element, label, width, PIXEL_TEXT_SCALE_SM, options);
     else setElementPixelText(element, label, PIXEL_TEXT_SCALE_SM, options);

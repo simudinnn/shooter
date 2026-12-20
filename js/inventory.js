@@ -10,7 +10,7 @@ import { normalizeThrowableItem, mergeThrowableStacks } from './throwables.js';
 import { WEAPONS, MELEE_WEAPONS, ITEM_STORAGE_SIZE, EQUIPMENT_SLOT_COUNT, HAND_SLOT_COUNT } from './player.js';
 import { weaponItemSpritePath } from './sprites.js';
 import { CHEST_SLOT_COUNT, getItemDisplayName, getItemDescription, getItemIconSrc, itemTextRarity, ITEM_TEXT_COLORS } from './loot.js';
-import { mergeMaterialStacks, MATERIAL_STACK_MAX, materialStackMax, materialItemsMatch } from './materials.js';
+import { mergeMaterialStacks, MATERIAL_STACK_MAX, materialStackMax, materialItemsMatch, isCarKeyItem } from './materials.js';
 import {
   AMMO_STACK_MAX,
   ammoSpritePath,
@@ -1360,16 +1360,23 @@ export class InventoryUI {
     const player = this.game.player;
     if (!player) return -1;
     return player.itemSlots.findIndex((item, index) => {
-      if (!item || !player.isItemSlotUnlocked(index)) return false;
+      if (!item || !player.isItemSlotUnlocked(index) || isAccessItem(item) || isCarKeyItem(item)) return false;
       if (normalizeConsumableItem(item)) return true;
-      return Boolean(isBinoculars(item) || isAccessItem(item) || normalizeThrowableItem(item)
-        || (item.kind === 'material' && PLACEABLE_TOOLS.includes(item.key)));
+      return Boolean(isBinoculars(item) || normalizeThrowableItem(item)
+        || (item.kind === 'material' && (item.key === 'fuel' || item.key === 'car_repair_kit'
+          || PLACEABLE_TOOLS.includes(item.key))));
     });
   }
 
   quickUse() {
     const index = this.findQuickUseSlot();
-    if (index >= 0) this._useConsumable(this.game.player, index);
+    if (index < 0) return;
+    const item = this.game.player.itemSlots[index];
+    if (item.kind === 'material' && (item.key === 'fuel' || item.key === 'car_repair_kit')) {
+      this.game.serviceCar(index);
+    } else {
+      this._useConsumable(this.game.player, index);
+    }
   }
 
   _useConsumable(player, index, ready = false) {

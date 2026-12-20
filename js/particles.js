@@ -408,7 +408,7 @@ export function createRobotHitSparks(x, z, fromX, fromZ, damage) {
 
 /** Damaged robot — gray smoke puffs (health 50% or less). */
 
-export function createRobotSmoke(x, z, spread = 1.05) {
+export function createRobotSmoke(x, z, spread = 1.05, heightPx = 0) {
 
   const particles = [];
 
@@ -442,7 +442,7 @@ export function createRobotSmoke(x, z, spread = 1.05) {
 
       drag: rng(0.93, 0.98),
 
-      screenRise: rng(-8, 8),
+      screenRise: rng(-8, 8) - heightPx,
 
       screenRiseVel: -rng(6, 18),
 
@@ -462,7 +462,7 @@ export function createRobotSmoke(x, z, spread = 1.05) {
 
 /** Critical robot — fire + embers (health 25% or less). */
 
-export function createRobotFire(x, z, spread = 0.95) {
+export function createRobotFire(x, z, spread = 0.95, heightPx = 0) {
 
   const particles = [];
 
@@ -496,7 +496,7 @@ export function createRobotFire(x, z, spread = 0.95) {
 
       drag: rng(0.9, 0.97),
 
-      screenRise: rng(-7, 7),
+      screenRise: rng(-7, 7) - heightPx,
 
       screenRiseVel: -rng(10, 24),
 

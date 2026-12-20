@@ -90,33 +90,42 @@ export class SoundManager {
     if (this.master) this.master.gain.value = enabled ? volume : 0;
   }
 
-  carEngine(revs = null) {
+  carEngine(revs = null, load = 0) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     if (revs === null) {
       if (!this.engine) return;
-      const { motor, gain } = this.engine;
+      const { motor, rumble, gain } = this.engine;
       this.engine = null;
       gain.gain.setTargetAtTime(0, t, 0.045);
       motor.stop(t + 0.24);
+      rumble.stop(t + 0.24);
       return;
     }
     if (!this.engine) {
       const motor = this.ctx.createOscillator();
+      const rumble = this.ctx.createOscillator();
       const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
       motor.type = 'sawtooth';
+      rumble.type = 'triangle';
       filter.type = 'lowpass';
+      filter.Q.value = 0.75;
       gain.gain.value = 0;
-      motor.connect(filter).connect(gain).connect(this.master);
-      motor.onended = () => { motor.disconnect(); filter.disconnect(); gain.disconnect(); };
+      motor.connect(filter);
+      rumble.connect(filter);
+      filter.connect(gain).connect(this.master);
+      motor.onended = () => { motor.disconnect(); rumble.disconnect(); filter.disconnect(); gain.disconnect(); };
       motor.start();
-      this.engine = { motor, filter, gain };
+      rumble.start();
+      this.engine = { motor, rumble, filter, gain };
     }
-    const { motor, filter, gain } = this.engine;
-    motor.frequency.setTargetAtTime(42 + 62 * revs, t, 0.12);
-    filter.frequency.setTargetAtTime(115 + 240 * revs, t, 0.12);
-    gain.gain.setTargetAtTime(0.055 + 0.085 * revs, t, 0.1);
+    const { motor, rumble, filter, gain } = this.engine;
+    const firingRate = 36 + 62 * revs;
+    motor.frequency.setTargetAtTime(firingRate, t, 0.12);
+    rumble.frequency.setTargetAtTime(firingRate / 2, t, 0.12);
+    filter.frequency.setTargetAtTime(105 + 185 * revs + 125 * load, t, 0.12);
+    gain.gain.setTargetAtTime(0.085 + 0.075 * revs + 0.065 * load, t, 0.1);
   }
 
   playUi(name) {

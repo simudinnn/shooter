@@ -803,10 +803,14 @@ class Game {
       this._setPixelText(element, text, PIXEL_TEXT_SCALE_SM);
     };
     setLabel('h2', extracted ? 'Extraction successful' : abandoned ? 'Raid abandoned' : 'Raid lost');
-    setLabel('#raid-result-duration', seconds == null ? 'Time: —' : 'Time: ' + Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's');
-    setLabel('#raid-result-kills', 'Zombies: ' + (kills ?? '—'));
-    setLabel('#raid-result-raiders', 'Raiders: ' + (raiderKills ?? '—'));
-    setLabel('#raid-result-xp', '+' + (next.xp - previous.xp) + ' XP');
+    setLabel('#raid-result-time-label', 'Time');
+    setLabel('#raid-result-zombies-label', 'Zombies');
+    setLabel('#raid-result-raiders-label', 'Raiders');
+    setLabel('#raid-result-xp-label', 'Raid XP');
+    setLabel('#raid-result-duration', seconds == null ? '—' : Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's');
+    setLabel('#raid-result-kills', String(kills ?? '—'));
+    setLabel('#raid-result-raiders', String(raiderKills ?? '—'));
+    setLabel('#raid-result-xp', '+' + (next.xp - previous.xp));
     setLabel('#raid-result-items-title', extracted ? 'New loot extracted' : 'Items lost');
     const items = summary.querySelector('#raid-result-items');
     items.replaceChildren();
@@ -839,13 +843,24 @@ class Game {
       cell.append(icon, count);
       items.append(cell);
     }
-    if (!items.childElementCount) this._setPixelText(items, 'None', PIXEL_TEXT_SCALE_SM);
+    if (!items.childElementCount) {
+      const empty = document.createElement('p');
+      this._setPixelText(empty, extracted ? 'No new loot extracted' : 'No items lost', PIXEL_TEXT_SCALE_SM);
+      items.append(empty);
+    }
     const completed = extracted ? challengeProgress(next).filter((challenge) =>
       !challenge.claimed && challenge.progress >= challenge.goal &&
       challengeProgress(previous).some((entry) => entry.id === challenge.id && entry.progress < entry.goal)) : [];
     const notes = completed.map((challenge) => 'Challenge complete / ' + challenge.title);
     if (!saved) notes.push('Save failed. Progress is available for this session only.');
-    setLabel('#raid-result-note', notes.filter(Boolean).join(' / '));
+    const noteList = summary.querySelector('#raid-result-note');
+    noteList.replaceChildren();
+    for (const note of notes) {
+      const line = document.createElement('p');
+      line.setAttribute('aria-label', note);
+      setElementWrappedPixelText(line, note, 360, PIXEL_TEXT_SCALE_SM);
+      noteList.append(line);
+    }
     const button = summary.querySelector('#raid-result-continue');
     button.disabled = false;
     button.onclick = async () => {
@@ -864,6 +879,7 @@ class Game {
       }
     };
     summary.classList.remove('hidden');
+    summary.scrollTop = 0;
     button.focus({ preventScroll: true });
   }
 
@@ -1355,6 +1371,16 @@ class Game {
     previous.z = this.player.z;
     const decay = 1 - Math.exp(-CAM_FOLLOW_SMOOTH * dt);
     const binocularView = this._usingBinoculars();
+    const motion = this._cameraMotion;
+    const car = this.drivenCar;
+    const canMoveCamera = !this._reducedMotion.matches && !binocularView && !this._binocularReturn;
+    const lookAhead = canMoveCamera && car ? car.speed * 0.1 : 0;
+    const leadBlend = 1 - Math.exp(-5 * dt);
+    motion.leadX += ((car ? -Math.sin(car.angle) * lookAhead : 0) - motion.leadX) * leadBlend;
+    motion.leadZ += ((car ? -Math.cos(car.angle) * lookAhead : 0) - motion.leadZ) * leadBlend;
+    const recoilDecay = canMoveCamera ? Math.exp(-22 * dt) : 0;
+    motion.recoilX *= recoilDecay;
+    motion.recoilZ *= recoilDecay;
     const fadeStep = Math.max(0, dt) / 0.22;
     const opacity = this._binocularMaskOpacity ?? 0;
     this._binocularMaskOpacity = binocularView ? Math.min(1, opacity + fadeStep) : Math.max(0, opacity - fadeStep);
@@ -1444,9 +1470,10 @@ class Game {
   _camera() {
     if (!this.player) return { x: 0, z: 0 };
     const follow = this.camFollow ?? this.player;
+    const motion = this._reducedMotion?.matches ? null : this._cameraMotion;
     return {
-      x: follow.x + this.camOffset.x + (this._shakeX ?? 0),
-      z: follow.z + this.camOffset.z + (this._shakeZ ?? 0),
+      x: follow.x + this.camOffset.x + (this._shakeX ?? 0) + (motion ? motion.leadX + motion.recoilX : 0),
+      z: follow.z + this.camOffset.z + (this._shakeZ ?? 0) + (motion ? motion.leadZ + motion.recoilZ : 0),
     };
   }
 
@@ -1632,6 +1659,8 @@ class Game {
     this._pendingVault = null;
     this._handRestAt = 0;
     this._shakeUntil = this._shakeX = this._shakeZ = this._damageFlashUntil = 0;
+    this._cameraMotion = { leadX: 0, leadZ: 0, recoilX: 0, recoilZ: 0 };
+    this._reducedMotion ??= matchMedia('(prefers-reduced-motion: reduce)');
     this._lowHealthLevel = null;
     this._toolPositions = new WeakMap();
     this._radarNextUpdate=0;
@@ -2315,9 +2344,15 @@ class Game {
   }
 
   _updateDamageEffects(time) {
-    const shake = this._shakeUntil > time ? this._shakeStrength * (this._shakeUntil - time) / 0.3 : 0;
-    this._shakeX = Math.sin(time * 117) * shake / PPU;
-    this._shakeZ = Math.cos(time * 91) * shake * 0.65 / PPU;
+    const reduceMotion = this._reducedMotion.matches;
+    const shake = !reduceMotion && this._shakeUntil > time ? this._shakeStrength * (this._shakeUntil - time) / 0.3 : 0;
+    const hitAge = time - (this._damageFlashUntil - 0.24);
+    const aiming = this.mouseDown || (this.mobile && this._aimInputActive);
+    const hitScale = aiming ? 0.85 : 1.5;
+    const hitKick = !reduceMotion && hitAge >= 0 && hitAge < 0.14
+      ? Math.sin(hitAge / 0.14 * Math.PI * 2) * (1 - hitAge / 0.14) * hitScale : 0;
+    this._shakeX = (Math.sin(time * 117) * shake + hitKick) / PPU;
+    this._shakeZ = (Math.cos(time * 91) * shake * 0.65 + hitKick * 0.45) / PPU;
     this.el.damageFlash.classList.toggle('active', time < this._damageFlashUntil);
     const fraction = this.player.health / this.player.maxHealth;
     const low = Math.round(Math.max(0, Math.min(1, (0.4 - fraction) / 0.4)) * 20) / 20;
@@ -2966,7 +3001,6 @@ class Game {
         if (this.world.checkCollisionShape(x, z, shape)) continue;
         this.player.x = x;
         this.player.z = z;
-        car.speed = 0;
         car.braking = false;
         car.reversing = false;
         car.driverExited = true;
@@ -3026,7 +3060,7 @@ class Game {
     const desiredSpeed = braking ? 0 : targetSpeed;
     car.speed += Math.max(-rate * dt, Math.min(rate * dt, desiredSpeed - car.speed));
     this.audio.carEngine(engineOn ? Math.min(1, Math.abs(car.speed) / maxForwardSpeed * 0.72
-      + (braking ? 0 : Math.abs(throttle) * 0.28)) : null);
+      + (braking ? 0 : Math.abs(throttle) * 0.28)) : null, braking ? 0 : Math.abs(throttle));
     if (Math.abs(car.speed) < 0.01) {
       car.speed = 0;
       return;
@@ -3038,10 +3072,18 @@ class Game {
         : 0)
       : -Math.max(-1, Math.min(1, moveX)) * Math.sign(car.speed);
     const steering = 2.8 * Math.min(1, Math.abs(car.speed) / 8) * (1 - 0.45 * Math.abs(car.speed) / maxForwardSpeed);
+    const distance = this._moveCar(car, dt, time, Math.max(-steering * dt, Math.min(steering * dt, turn)));
+    car.fuel = Math.max(0, car.fuel - distance * 0.028);
+    this.player.x = car.x;
+    this.player.z = car.z;
+    this.player.angle = car.angle + Math.PI;
+  }
+
+  _moveCar(car, dt, time, angleChange = 0) {
     const travel = car.speed * dt;
     const steps = Math.max(1, Math.ceil(Math.abs(travel) / 0.3));
     const obstacle = car.obstacle;
-    const stepAngle = Math.max(-steering * dt, Math.min(steering * dt, turn)) / steps;
+    const stepAngle = angleChange / steps;
     this.world.removeDynamicObstacle(obstacle);
     let distance = 0;
     let scraped = false;
@@ -3057,6 +3099,7 @@ class Game {
         const impactSpeed = Math.abs(car.speed) * (slide ? slide.lostFraction : 1);
         if (!scraped && impactSpeed > 4) {
           this._damageCar(car, Math.round((impactSpeed - 4) * 1.8));
+          if (car === this.drivenCar) this._startExplosionShake(car, time, Math.min(4, (impactSpeed - 4) * 0.2));
           scraped = true;
         }
         if (!slide || car.health <= 0) {
@@ -3073,10 +3116,7 @@ class Game {
       this._checkCarImpacts(car, time);
     }
     this.world.addDynamicObstacle(obstacle);
-    car.fuel = Math.max(0, car.fuel - distance * 0.028);
-    this.player.x = car.x;
-    this.player.z = car.z;
-    this.player.angle = car.angle + Math.PI;
+    return distance;
   }
 
   _findCarWallSlide(car, dx, dz, shape) {
@@ -3136,12 +3176,17 @@ class Game {
 
   _updateCarDamage(dt, time) {
     for (const car of this.world.driveCars ?? []) {
+      if (car !== this.drivenCar && car.speed && !car.exploded) {
+        this._moveCar(car, dt, time);
+        car.speed = Math.sign(car.speed) * Math.max(0, Math.abs(car.speed) - 4.5 * dt);
+      }
       if (car.health >= car.maxHealth * 0.25 || car.exploded) continue;
       const hood = { x: car.x - Math.sin(car.angle) * car.obstacle.halfH * 0.7,
         z: car.z - Math.cos(car.angle) * car.obstacle.halfH * 0.7 };
       if (time >= (car.nextSmoke ?? 0)) {
-        this.particles.push(...createRobotSmoke(hood.x, hood.z, 0.4));
-        if (!car.health) this.particles.push(...createRobotFire(hood.x, hood.z, 0.45));
+        const hoodHeightPx = 6;
+        this.particles.push(...createRobotSmoke(hood.x, hood.z, 0.4, hoodHeightPx));
+        if (!car.health) this.particles.push(...createRobotFire(hood.x, hood.z, 0.45, hoodHeightPx));
         car.nextSmoke = time + (car.health ? 0.24 : 0.08);
       }
       if (car.health) continue;
@@ -3424,6 +3469,11 @@ class Game {
 
   _fireGun(time) {
     const w = this.player.shoot(time);
+    if (!this._reducedMotion.matches) {
+      const kick = ((w.pellets ?? 1) > 1 ? 2.4 : 1.3) / PPU;
+      this._cameraMotion.recoilX = -Math.sin(this.player.angle) * kick;
+      this._cameraMotion.recoilZ = -Math.cos(this.player.angle) * kick;
+    }
     this._syncCamPixels();
     this._addMuzzleFlash(this.player, this.player.angle, time);
     for (const robot of this.robots) hearPlayerNoise(robot, this.player, 48, time);
@@ -4590,13 +4640,15 @@ class Game {
         drawList.push({ z, sortBias: SORT_ENTITY, npc: true, bakedShade: bakedShade(robot.x, npcCollisionZ(robot)), draw: () => {
           const sheet = getPlayerSheet(robot, robot.renderMoving);
           const anim = getPlayerAnim(robot, dropDrawTime, robot.renderMoving);
-          this.sprites.draw(ctx, sheet, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
+          const bounce = getWalkBounceY(robot.walkPhase, robot.renderMoving, robot.isSprinting ? 2.2 : 1.3);
+          const drawY = point.y + bounce;
+          this.sprites.draw(ctx, sheet, point.x, drawY, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
           const overlayBase = sheet.replace(/^raider_(idle|walk|run)[1-3]$/, 'player_$1');
-          if (robot.backpackSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.backpackSprite, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
-          if (robot.vestSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.vestSprite, point.x, point.y, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
+          if (robot.backpackSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.backpackSprite, point.x, drawY, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
+          if (robot.vestSprite) this.sprites.draw(ctx, overlayBase + '_' + robot.vestSprite, point.x, drawY, SPRITE_PLAYER, 0, flip, 'center', 0, anim, true);
           if (robot.isBandaging) {
             this.sprites.drawGroundItem(ctx, 'small_bandage', point.x + (flip ? -10 : 10),
-              point.y + 8, 15, 0, null, 0, flip);
+              drawY + 8, 15, 0, null, 0, flip);
             return;
           }
           const gun = WEAPONS[robot.weaponKey];
@@ -4606,7 +4658,7 @@ class Game {
             const elapsed = gun.reloadTime - robot.reloadLeft;
             const blend = robot.reloadLeft > 0 ? Math.min(1, elapsed / 0.18, robot.reloadLeft / 0.18) : 0;
             const sx = point.x + Math.sin(robot.angle) * reach * 1.12 * (1 - blend) + getReloadHoldScreenX(point.x, aim.flipX) * blend - point.x * blend;
-            const sy = point.y + Math.cos(robot.angle) * reach * (1 - blend);
+            const sy = drawY + Math.cos(robot.angle) * reach * (1 - blend);
             const shot = dropDrawTime < (robot.shotFlashUntil ?? 0);
             const sheet = shot && gun.shotSprite ? gun.shotSprite : robot.reloadLeft > 0 ? gun.sprite + '_reload' : gun.sprite;
             this.sprites.draw(ctx, sheet, sx, sy,
@@ -4618,7 +4670,7 @@ class Game {
             const swing = elapsed >= 0 && elapsed < 0.42 ? Math.sin(Math.PI * elapsed / 0.42) : 0;
             const pose = getMeleeHoldPose(robot, 0.14 * swing);
             const hold = this._entityToScreen(pose.worldX, pose.worldZ);
-            this.sprites.draw(ctx, melee.sprite, hold.x, hold.y + 8 * swing * CHARACTER_SIZE_RATIO, 1.1 * CHARACTER_SIZE_RATIO,
+            this.sprites.draw(ctx, melee.sprite, hold.x, hold.y + bounce + 8 * swing * CHARACTER_SIZE_RATIO, 1.1 * CHARACTER_SIZE_RATIO,
               pose.angle, pose.flipX, 'shoulder', melee.swingAngle * swing, null, true);
           }
         }});

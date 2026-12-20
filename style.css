@@ -30,7 +30,9 @@ canvas {
 }
 
 :root {
-  --tooltip-bg: #252525;
+  --raid-surface-dark: #0b0809;
+  --raid-surface-raised: #241719;
+  --tooltip-bg: var(--raid-surface-raised);
   --tooltip-border: #898989;
   --pixel-font: 'GamePixel';
   --pixel-text-scale: 3;
@@ -289,6 +291,10 @@ canvas {
       rgba(0, 0, 0, 0.08) 3px,
       rgba(0, 0, 0, 0.08) 6px
     );
+}
+
+#pause-menu {
+  background: linear-gradient(rgb(36 23 25 / 92%), rgb(11 8 9 / 96%));
 }
 
 #main-menu {
@@ -707,7 +713,7 @@ body.game-active.mobile-ui #ammo-reserve { margin-inline-start: 5px; }
 .inv-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(6, 10, 8, 0.72);
+  background: rgb(11 8 9 / 72%);
   opacity: 0;
   transition: opacity 0.24s ease;
   pointer-events: auto;
@@ -776,6 +782,11 @@ body.inv-custom-cursor * {
   background: transparent;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+}
+
+#inventory .ui-slice-panel {
+  border-image-slice: var(--ui-panel-slice);
+  background: var(--raid-surface-raised);
 }
 
 #overlay .ui-slice-panel {
@@ -2600,8 +2611,8 @@ body.game-active.mobile-ui .inv-combine-btn {
   inset: 0;
   display: flex;
   color: #efe5d3;
-  --raid-base-background: radial-gradient(ellipse at 90% 8%, #191813, transparent 60%), #090b0a;
-  background: #090b0a;
+  --raid-base-background: radial-gradient(ellipse at 90% 8%, #211314, transparent 60%), var(--raid-surface-dark);
+  background: var(--raid-surface-dark);
   touch-action: pan-y;
 }
 
@@ -2627,7 +2638,7 @@ body.game-active.mobile-ui .inv-combine-btn {
 
 .raid-base-top {
   flex-wrap: wrap;
-  background: #101211;
+  background: #130d0e;
   border-bottom: 2px solid #524735;
 }
 
@@ -2745,7 +2756,7 @@ body.game-active.mobile-ui .inv-combine-btn {
 .raid-recipe-materials { padding: 0; list-style: none; }
 .raid-recipe-materials li { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .raid-recipe-materials img { width: 23px; height: 23px; image-rendering: pixelated; }
-.raid-base-frame footer { border-top: 1px solid #524735; background: #101211; }
+.raid-base-frame footer { border-top: 1px solid #524735; background: #130d0e; }
 #overlay .raid-base-frame button.ui-slice-button {
   color: #fff4df;
   font-size: 12px;
@@ -2781,10 +2792,7 @@ body.game-active.mobile-ui .inv-combine-btn {
   overflow: auto;
   color: #efe5d3;
   border: 0;
-  background:
-    repeating-linear-gradient(90deg, #b6a66a0d 0 1px, transparent 1px 24px),
-    repeating-linear-gradient(0deg, #b6a66a0d 0 1px, transparent 1px 24px),
-    linear-gradient(145deg, #302b23, #1b221e 75%);
+  background: var(--raid-card-background);
   box-shadow: inset 0 3px var(--raid-result-accent), 0 16px 48px #000a;
 }
 .raid-result-content {
@@ -2794,7 +2802,7 @@ body.game-active.mobile-ui .inv-combine-btn {
   padding: clamp(16px, 4vw, 56px);
   border: 1px solid #957345;
   border-top: 3px solid var(--raid-result-accent);
-  background: #171c18d9;
+  background: var(--raid-surface-raised);
 }
 #raid-results[data-outcome="loss"] { --raid-result-accent: #c7735e; }
 #raid-results .inv-pixel-text-img { zoom: clamp(1, calc(100dvw / 1050px), 2.25); }
@@ -2941,7 +2949,7 @@ body.game-active.mobile-ui .inv-combine-btn {
   max-height: calc(100% - 24px);
   padding: 0;
   color: #efe5d3;
-  background: #151817;
+  background: #191012;
   border: 2px solid #79674b;
   overflow: auto;
 }
@@ -3429,7 +3437,7 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
   width: 100%;
   padding: 3px;
   border: 1px solid #555344;
-  background: #242621;
+  background: var(--ui-panel-bg);
 }
 #raid-deploy-dialog footer { padding: 4px 8px; }
 #overlay #raid-deploy-dialog footer .ui-slice-button {
@@ -3675,8 +3683,8 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
     translate: 0 -50%;
     border-radius: 50%;
     background:
-      repeating-radial-gradient(circle, transparent 0 17px, #b4c79a60 18px 19px),
-      conic-gradient(from 0deg, #b4c79a00 75%, #b4c79a66);
+      repeating-radial-gradient(circle, transparent 0 17px, #6e353b60 18px 19px),
+      conic-gradient(from 0deg, #6e353b00 75%, #6e353b66);
     opacity: .55;
   }
   @media (prefers-reduced-motion: no-preference) {
@@ -3858,7 +3866,7 @@ body.mobile-ui #raid-performance { bottom: auto; top: max(60px, env(safe-area-in
   padding: clamp(12px, 4dvh, 32px);
   box-shadow: 0 12px 36px #0009;
 }
-#pause-menu #raid-pause-challenges { padding: 8px 10px; border-block: 1px solid #95734570; }
+#pause-menu #raid-pause-challenges { padding: 8px 10px; }
 #pause-menu .menu-btn-stack { gap: 7px; align-items: stretch; }
 body.game-active :is(#hud-time, #health-bar-wrap) {
   border-color: #ad8851aa;
@@ -3892,7 +3900,7 @@ body.game-active #interact-prompt {
   #raid-base .raid-base-mission > p:first-child { display: none; }
   #raid-base .raid-base-mission > h2 { margin: 0; }
   #raid-base .raid-base-mission > p:last-of-type { grid-column: 1; }
-  #overlay #raid-base .raid-base-mission #raid-deploy {
+  #overlay #raid-base .raid-base-mission > #raid-deploy {
     grid-column: 2;
     grid-row: 1 / 3;
     min-width: min(20vw, 150px);
@@ -4188,6 +4196,9 @@ button.ui-slice-button::after {inset:calc(-1 * var(--ui-btn-border));border-widt
  outline:none !important;border:0 !important;border-image:none !important;border-radius:0 !important;
  box-shadow:0 8px 24px #0009 !important;
 }
+#raid-base #raid-challenges article {
+  box-shadow: 0 4px 8px #000b !important;
+}
 #inventory :is(#inventory-panel,#chest-panel,#craft-panel) {outline:none !important;box-shadow:0 8px 24px #0009;}
 
 /* Pointer clicks and empty-slot hover do not leave selection outlines. */
@@ -4197,7 +4208,7 @@ button.ui-slice-button::after {inset:calc(-1 * var(--ui-btn-border));border-widt
 .inv-cursor-follow {width:40px !important;height:40px !important;}
 
 /* Shared UI palette and action hierarchy. */
-:root {--ui-panel-bg:#252823;--ui-panel-shadow:0 8px 24px #0009;--ui-divider:#8b7a4d66;}
+:root {--ui-panel-bg:var(--raid-surface-raised);--ui-panel-shadow:0 8px 24px #0009;--ui-divider:#8b7a4d66;}
 .inv-context-menu {background:var(--ui-panel-bg) !important;}
 :is(#raid-settings,#raid-reset-dialog,#raid-deploy-dialog,.raid-quantity-dialog,.menu-frame) {background:var(--ui-panel-bg) !important;box-shadow:var(--ui-panel-shadow) !important;}
 #raid-settings fieldset {border:1px solid var(--ui-divider);}
@@ -4432,7 +4443,7 @@ body.game-active.mobile-ui #pickup-status { bottom: auto; top: calc(100% + 18px)
   align-items: center;
   gap: 4px;
   padding: 6px;
-  background: #181b17;
+  background: #1b1113;
   text-align: center;
 }
 .raid-upgrade-item > img { width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; }
@@ -4462,7 +4473,7 @@ body {
   justify-content: flex-start;
   min-height: 75px;
   padding: 8px 4px;
-  background: #1b1e19;
+  background: #201416;
   box-shadow: inset 0 1px #ffffff12, 0 2px #0005;
 }
 #raid-base-upgrade .raid-upgrade-item > img {
@@ -4502,14 +4513,14 @@ body {
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  background: linear-gradient(135deg, #181b15, #10130f);
-  box-shadow: inset 0 1px #ffffff14, 0 2px #0005;
+  background: linear-gradient(135deg, #201416, #140e0f);
 }
 #raid-base #raid-challenges article :is(h3, p) { margin: 0; }
 #raid-base .raid-challenge-progress { display: flex; align-items: center; gap: 8px; }
 #raid-base .raid-challenge-progress progress { flex: 1; min-width: 0; width: 100%; margin: 0; }
 #raid-base .raid-challenge-rewards { gap: 7px; margin: 0; padding-top: 5px; border-top: 1px solid #ffffff14; }
 #raid-base .raid-challenge-rewards > img { width: 25px; height: 25px; }
+#raid-base .raid-challenge-rewards > img:not(.inv-pixel-text-img) { filter: url(#cash-pixel-shadow); }
 
 
 #raid-base #raid-base-upgrade { box-sizing: border-box; max-width: 94vw; }
@@ -4535,15 +4546,15 @@ body :is(#overlay, #inventory, #hud, #mobile-controls) button.ui-slice-button:is
   justify-items: stretch;
   gap: 5px;
   padding: 5px 8px;
-  background: #1c211b;
+  background: #241719;
   border: 1px solid #b6a37530;
   box-shadow: 2px 2px 0 #0005;
   box-sizing: border-box;
 }
 .raid-level-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
 #raid-xp-label .inv-pixel-text-img { max-width: 100%; height: 12px; object-fit: contain; object-position: left; }
-#raid-base #raid-xp-progress { width: 100%; height: 7px; background: #101510; border: 1px solid #81765855; }
-#raid-xp-progress::-webkit-progress-bar { background: #101510; }
+#raid-base #raid-xp-progress { width: 100%; height: 7px; background: #130c0e; border: 1px solid #81765855; }
+#raid-xp-progress::-webkit-progress-bar { background: #130c0e; }
 #raid-xp-progress::-webkit-progress-value { background: linear-gradient(#ebc977, #9b7137); }
 #raid-xp-progress::-moz-progress-bar { background: linear-gradient(#ebc977, #9b7137); }
 #raid-base-upgrade #raid-upgrade-preview { grid-template-columns: repeat(auto-fit, minmax(58px, 62px)); gap: 6px; }
@@ -4555,7 +4566,7 @@ body :is(#overlay, #inventory, #hud, #mobile-controls) button.ui-slice-button:is
   border-top: 2px solid #a68b575e;
 }
 #raid-base #raid-base-upgrade h2 { padding-bottom: 8px; border-bottom: 1px solid #b9a16a40; }
-#raid-base .raid-upgrade-requirements { padding: 5px 8px; background: #1419149c; }
+#raid-base .raid-upgrade-requirements { padding: 5px 8px; background: #1b10129c; }
 #raid-base #raid-challenges article { border-left: 2px solid #b59b5d70; }
 body.mobile-ui #raid-base .raid-level-progress { padding: 3px 5px; gap: 3px; }
 body.mobile-ui #raid-base #raid-xp-progress { height: 5px; }
@@ -4648,7 +4659,7 @@ body.mobile-ui #raid-base #raid-deploy-dialog[open] {
 /* Keep the gaps between cards clear of textures. */
 #raid-base .raid-base-workspace > .raid-base-columns,
 #raid-base #raid-deploy-dialog .raid-base-columns {
-  background: #1b211d !important;
+  background: #171011 !important;
   border: 0 !important;
   box-shadow: none !important;
 }
@@ -4757,8 +4768,20 @@ body.mobile-ui #raid-base :is(.raid-base-workspace, #raid-deploy-dialog) .raid-s
   box-sizing: border-box;
 }
 .pack-rewards-dialog ul { display: grid; gap: 6px; list-style: none; margin: 10px 0; padding: 0; }
-.pack-rewards-dialog li { display: flex; gap: 8px; align-items: center; padding: 5px 8px; background: #171b16; }
-.pack-rewards-dialog li > img { width: 34px; height: 34px; image-rendering: pixelated; object-fit: contain; }
+.pack-rewards-dialog li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 8px;
+  background: linear-gradient(135deg, #201416, #140e0f);
+}
+.pack-rewards-dialog li > img {
+  width: 34px;
+  height: 34px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  filter: url(#cash-pixel-shadow);
+}
 .pack-rewards-dialog form { display: flex; justify-content: center; }
 
 #raid-base .raid-loadout-layout { grid-template-columns: auto auto; }
@@ -5081,9 +5104,9 @@ body.mobile-ui #overlay #raid-base button.ui-slice-button:not(.raid-base-slot) >
 
 :root {
   --raid-card-background:
-    repeating-linear-gradient(0deg, #b6a66a0d 0 1px, transparent 1px 24px),
-    repeating-linear-gradient(90deg, #b6a66a0d 0 1px, transparent 1px 24px),
-    radial-gradient(ellipse at 50% 70%, #2b2218, #121713 62%, #0d110f);
+    repeating-linear-gradient(0deg, #b976790d 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, #b976790d 0 1px, transparent 1px 24px),
+    radial-gradient(ellipse at 50% 70%, #281719, #170e10 62%, #100a0c);
 }
 
 #raid-base :is(.raid-base-mission, .raid-base-section) {
@@ -5376,7 +5399,7 @@ body:not(.mobile-ui) #raid-base #raid-xp-progress {
   height: 9px;
 }
 
-body.mobile-ui #raid-base .raid-base-mission > :is(h2, p) > .inv-pixel-text-img {
+body.mobile-ui #raid-base .raid-mission-card > :is(h2, p) > .inv-pixel-text-img {
   zoom: 1.26;
 }
 body.mobile-ui #overlay #raid-base .raid-base-mission #raid-deploy {
@@ -5461,10 +5484,8 @@ body:not(.mobile-ui) #raid-base #raid-base-upgrade .raid-upgrade-requirements .i
 }
 #pause-menu #raid-pause-challenges article {
   padding: 8px 10px 10px;
-  background: linear-gradient(135deg, #2c3028, #1c211b);
-  border: 1px solid #b59b5d44;
-  border-inline-start: 2px solid #ad8851;
-  box-shadow: 0 2px 0 #0005;
+  background: linear-gradient(135deg, #201416, #140e0f);
+  box-shadow: 0 4px 8px #000b;
 }
 #pause-menu #raid-pause-challenges article > p:first-child {
   margin-top: 0;
@@ -6195,13 +6216,14 @@ body.mobile-ui #overlay #raid-settings {
 #safe-zone-fade.visible { display: block; }
 
 #loading-screen {
-  background: radial-gradient(ellipse at center, #20271b 0%, #0c100b 55%, #000 100%);
+  background: radial-gradient(ellipse at center, var(--raid-surface-raised) 0%, var(--raid-surface-dark) 55%, #000 100%);
 }
 #loading-screen .loading-frame {
   width: min(80vw, 320px);
   padding: 14px;
   background: transparent !important;
   border: 0;
+  border-image: none;
   box-shadow: none;
   text-align: center;
 }
@@ -6411,10 +6433,10 @@ body.mobile-ui #raid-deploy-dialog #raid-deploy-confirm { flex: 0 0 auto; }
 }
 #raid-base #raid-challenges progress,
 #raid-pause-challenges progress {
-  background: #080b08;
+  background: #0c0809;
 }
 :is(#raid-challenges, #raid-pause-challenges) progress::-webkit-progress-bar {
-  background: #080b08;
+  background: #0c0809;
 }
 body.game-active:not(.mobile-ui) .inv-raid-context .inv-context-actions > button > .inv-pixel-text-img {
   scale: 1.65;
@@ -6553,3 +6575,189 @@ body.game-active .car-meter-fill {
   --hud-meter-fill: url('assets/ui/carhealthfuel_fill_3slice.png');
 }
 .car-meter-fill[style*="width: 0%"] { visibility: hidden; }
+
+#raid-results {
+  --raid-result-accent: #d3b572;
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+#raid-results[data-outcome="loss"] { --raid-result-accent: #d47569; }
+#raid-results .raid-result-content {
+  display: grid;
+  width: min(100%, 950px);
+  max-height: none;
+  gap: clamp(8px, 1.8dvh, 20px);
+  padding: clamp(12px, 3vw, 32px);
+  border: 1px solid #6c4447;
+  border-top: 3px solid var(--raid-result-accent);
+  background: linear-gradient(155deg, var(--raid-surface-raised), #160e10 75%);
+  box-shadow: 0 16px 52px #000b, 0 4px 0 #0009;
+}
+.raid-result-header {
+  padding: clamp(3px, 1.4dvh, 16px) 0;
+  border-bottom: 1px solid #80525866;
+}
+#raid-results .raid-result-header h2 { margin: 0; }
+#raid-results[data-outcome="success"] h2 .inv-pixel-text-img { filter: none; }
+#raid-results .raid-result-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(3px, 1vw, 10px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.raid-result-stats > div {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(2px, .7dvh, 7px);
+  min-width: 0;
+  padding: clamp(4px, 1.5dvh, 14px) 3px;
+  background: var(--raid-surface-dark);
+  border: 1px solid #633a405c;
+}
+.raid-result-stats dt { opacity: .73; }
+.raid-result-stats dd { margin: 0; }
+#raid-results .raid-result-stats dt img { zoom: 1; }
+#raid-results .raid-result-stats dd img { zoom: clamp(1, 1.6vw, 1.65); }
+#raid-results .raid-result-stats :is(dt, dd) { min-width: 0; max-width: 100%; }
+#raid-results .raid-result-stats img,
+#raid-result-note img { max-width: 100%; height: auto; }
+.raid-result-loot {
+  min-width: 0;
+  padding: clamp(6px, 1.5dvh, 14px);
+  border: 1px solid #633a405c;
+  background: #10090b80;
+}
+#raid-results .raid-result-loot h3 { margin: 0 0 8px; }
+#raid-result-items {
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  margin: 0;
+  overflow: visible;
+}
+#raid-result-items p { grid-column: 1 / -1; margin: 0; opacity: .75; }
+.raid-result-item { max-width: 64px; }
+.raid-result-item > img { filter: url(#cash-pixel-shadow); }
+#raid-results .raid-result-item span img { zoom: 1; }
+#raid-result-note { display: grid; gap: 5px; }
+#raid-result-note:empty { display: none; }
+#raid-results #raid-result-note p { margin: 0; }
+.raid-result-footer { display: flex; justify-content: flex-end; }
+#overlay #raid-result-continue { margin: 0; }
+@media (min-width: 700px) {
+  #raid-result-items { grid-template-columns: repeat(auto-fill, 64px); }
+}
+@media (max-width: 360px) {
+  #raid-results .raid-result-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+#raid-base .raid-base-overview #raid-challenges {
+  padding-bottom: 10px;
+}
+#raid-base .raid-base-overview > .raid-base-mission {
+  position: relative;
+  gap: clamp(5px, 1.5dvh, 14px);
+  border: 1px solid #8e555966;
+  box-shadow: inset 0 0 32px #0007, 0 5px 15px #0008;
+}
+#raid-base .raid-base-overview > .raid-base-mission::before {
+  content: "";
+  display: block;
+  position: absolute;
+  inset: clamp(5px, 1.1vw, 16px);
+  z-index: -1;
+  pointer-events: none;
+  border: 1px solid #aa72742e;
+  background: radial-gradient(ellipse at center, #6d2d332c, transparent 70%);
+}
+#raid-base .raid-mission-card {
+  display: grid;
+  justify-items: center;
+  width: min(94%, 580px);
+  gap: clamp(6px, 1.5dvh, 18px);
+  padding: clamp(10px, 2.4dvh, 24px);
+  background: linear-gradient(165deg, #281719, #130c0e 72%);
+  border: 1px solid #925c60;
+  border-bottom-color: #583337;
+  box-shadow: 0 7px 0 #080506b3, 0 14px 28px #0008;
+}
+.raid-mission-illustration {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: clamp(46px, 17dvh, 155px);
+  border: 1px solid #80525899;
+  background:
+    repeating-linear-gradient(90deg, #bc79791c 0 1px, transparent 1px 18px),
+    repeating-linear-gradient(0deg, #bc79791c 0 1px, transparent 1px 18px),
+    radial-gradient(ellipse at center, #653035, #170c10 72%);
+}
+.raid-mission-illustration > img {
+  width: auto;
+  height: 74%;
+  max-width: 90%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(4px 5px 0 #0009);
+}
+.raid-mission-illustration::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(transparent 46%, #ef949422 50%, transparent 58%);
+}
+#raid-base .raid-mission-card h2,
+#raid-base .raid-mission-card .raid-mission-description { margin: 0; }
+#raid-base .raid-mission-card .inv-pixel-text-img { max-width: 100%; }
+#raid-base .raid-mission-card #raid-deploy { min-width: 0; width: min(100%, 290px); }
+body.mobile-ui #raid-base .raid-mission-card {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  padding: clamp(5px, 1.6dvh, 9px);
+  gap: clamp(3px, 1.1dvh, 6px);
+}
+body.mobile-ui #raid-base .raid-base-overview > .raid-base-mission {
+  justify-content: safe center;
+}
+body.mobile-ui #raid-base .raid-mission-illustration { height: clamp(24px, 10dvh, 72px); }
+body.mobile-ui #overlay #raid-base .raid-mission-card > #raid-deploy {
+  grid-column: 1;
+  grid-row: 4;
+  min-inline-size: 0;
+  min-block-size: clamp(34px, 9dvh, 48px);
+  width: min(100%, 210px);
+}
+body.mobile-ui #overlay #raid-base .raid-mission-card > #raid-deploy > .inv-pixel-text-img {
+  height: clamp(14px, 4dvh, 22px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #raid-results:not(.hidden) .raid-result-content {
+    animation: raid-result-enter 360ms cubic-bezier(.2,.72,.3,1) both;
+  }
+  #raid-results:not(.hidden) .raid-result-stats > div {
+    animation: raid-result-slot 240ms ease-out 90ms both;
+  }
+  #raid-results:not(.hidden) .raid-result-stats > div:nth-child(2) { animation-delay: 130ms; }
+  #raid-results:not(.hidden) .raid-result-stats > div:nth-child(3) { animation-delay: 170ms; }
+  #raid-results:not(.hidden) .raid-result-stats > div:nth-child(4) { animation-delay: 210ms; }
+  #raid-results:not(.hidden) .raid-result-item {
+    animation-delay: calc(190ms + var(--result-delay, 0ms));
+  }
+  #raid-base .raid-base-overview:not(.hidden) .raid-mission-card {
+    animation: raid-result-enter 320ms ease-out both;
+  }
+  #raid-base .raid-base-overview:not(.hidden) .raid-mission-illustration::after {
+    animation: raid-mission-sweep 760ms ease-out 160ms both;
+  }
+  @keyframes raid-mission-sweep {
+    from { transform: translateY(-55%); opacity: 0; }
+    30% { opacity: 1; }
+    to { transform: translateY(55%); opacity: 0; }
+  }
+}

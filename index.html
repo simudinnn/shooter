@@ -66,9 +66,14 @@
         <main class="raid-base-workspace">
           <section data-base-panel="deploy" class="raid-base-overview">
             <div class="raid-base-mission">
-              <p>FIELD OPERATIONS</p><h2>Deploy to the Ruins</h2>
-              <p>Search abandoned towns for supplies, evade roaming zombies, and reach the extraction zone to bring your loot home.</p>
-              <button type="button" id="raid-deploy" class="ui-slice-button ui-action-red">Deploy</button>
+              <div class="raid-mission-card">
+                <div class="raid-mission-illustration" aria-hidden="true">
+                  <img src="assets/buildings/misc/hatch_closed.png" alt="">
+                </div>
+                <h2>Deploy to the Ruins</h2>
+                <p class="raid-mission-description">Search abandoned towns for supplies, evade roaming zombies, and reach the extraction zone to bring your loot home.</p>
+                <button type="button" id="raid-deploy" class="ui-slice-button ui-action-red">Deploy</button>
+              </div>
             </div>
             <div class="raid-base-section"><h2>Challenges</h2><div id="raid-challenges"></div></div>
           </section>
@@ -155,18 +160,23 @@
         </dialog>
       </section>
     </div>
-    <section id="raid-results" class="hidden" aria-label="Raid results">
+    <section id="raid-results" class="hidden" aria-labelledby="raid-result-title">
       <div class="raid-result-content">
-      <h2></h2>
-      <div class="raid-result-stats">
-        <span id="raid-result-duration"></span><span id="raid-result-kills"></span>
-        <span id="raid-result-raiders"></span>
-        <span id="raid-result-xp"></span>
-      </div>
-      <h3 id="raid-result-items-title"></h3>
-      <div id="raid-result-items"></div>
-      <p id="raid-result-note"></p>
-      <button id="raid-result-continue" type="button" class="ui-slice-button">Continue</button>
+        <header class="raid-result-header"><h2 id="raid-result-title"></h2></header>
+        <dl class="raid-result-stats">
+          <div><dt id="raid-result-time-label"></dt><dd id="raid-result-duration"></dd></div>
+          <div><dt id="raid-result-zombies-label"></dt><dd id="raid-result-kills"></dd></div>
+          <div><dt id="raid-result-raiders-label"></dt><dd id="raid-result-raiders"></dd></div>
+          <div><dt id="raid-result-xp-label"></dt><dd id="raid-result-xp"></dd></div>
+        </dl>
+        <section class="raid-result-loot" aria-labelledby="raid-result-items-title">
+          <h3 id="raid-result-items-title"></h3>
+          <div id="raid-result-items"></div>
+        </section>
+        <div id="raid-result-note"></div>
+        <footer class="raid-result-footer">
+          <button id="raid-result-continue" type="button" class="ui-slice-button ui-action-red">Continue</button>
+        </footer>
       </div>
     </section>
     <div id="pause-menu" class="hidden">
