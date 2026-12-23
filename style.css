@@ -4360,6 +4360,14 @@ body.mobile-ui #raid-base .raid-base-workspace .raid-loadout-layout {min-height:
 #inventory #chest-panel {position:relative;}
 #inventory #inv-take-all {position:absolute;top:7px;right:10px;z-index:2;pointer-events:auto;--ui-btn-border:5px;padding:3px 8px;min-height:28px;}
 #inventory #inv-take-all .inv-pixel-text-img {height:13px;width:auto;}
+#inv-trunk-title { display: none; }
+#chest-panel.vehicle-trunk #inv-trunk-title {
+  display: block;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  pointer-events: none;
+}
 #inventory #chest-panel-layout {top:34px;height:calc(100% - 34px);}
 #inventory #chest-panel {height:calc(var(--chest-slot-size) * var(--loot-rows,2) + (var(--loot-rows,2) - 1) * 6px + 54px + 2 * (var(--chest-inner-pad) + var(--ui-panel-border)));}
 body.mobile-ui #raid-base .raid-base-header-actions {flex-direction:row;}
@@ -6571,6 +6579,19 @@ body.game-active .car-meter-fill {
   --hud-meter-fill: url('assets/ui/carhealthfuel_fill_3slice.png');
 }
 .car-meter-fill[style*="width: 0%"] { visibility: hidden; }
+
+.inv-gear-columns:has(#inv-safe-pocket-wrap:not([hidden])) {
+  grid-template-rows: repeat(2, minmax(0, 1fr)) auto;
+}
+#inv-safe-pocket-wrap[hidden] { display: none; }
+#inv-safe-pocket {
+  width: min(100%, var(--inv-item-slot-size));
+  height: auto;
+  aspect-ratio: 1;
+  touch-action: none;
+}
+#inv-safe-pocket .inv-pocket-label img { width: auto; max-width: 80%; height: auto; }
+.item-sell-price { display: block; margin-top: 4px; }
 
 #raid-results {
   padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))

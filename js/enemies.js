@@ -1110,7 +1110,8 @@ export class Raider extends Robot {
     let bestScore = Infinity;
     let secondScore = Infinity;
     for (const candidate of [player, ...robots]) {
-      if (candidate === this || candidate.type === 'raider' || !candidate.alive || candidate.emerging) continue;
+      if (candidate === this || !candidate.alive || candidate.emerging) continue;
+      if (candidate.type === 'raider' && candidate !== this.lootRival && !candidate.escapeLoot && !candidate.loot?.length) continue;
       const distance = Math.hypot(candidate.x - this.x, candidate.z - this.z);
       const score = distance + (candidate === player ? 0 : 9) - (candidate === this.reactionTarget ? 3 : 0);
       if (distance >= 30 || score >= secondScore) continue;
@@ -1172,7 +1173,14 @@ export class Raider extends Robot {
         this.lootTarget = null;
       }
     }
-    if (escape) {
+    if (this.lootEscape && !escape) {
+      this._runToward(dt, this.lootEscape, world, robots, buildings, time, 1.65);
+      if (target && attackReady && this.fireCooldown === 0 && this.reloadLeft === 0 && gun && this.ammo > 0
+        && !this._coverBlocksShot(world, target, this, shape.zOff)) {
+        this.fireCooldown = attack(this, Math.atan2(target.x - this.x, target.z - this.z), target);
+        if (--this.ammo === 0) this.reloadLeft = gun.reloadTime;
+      }
+    } else if (escape) {
       this.speed = this.baseSpeed * 1.4;
       this._move(dt, world, player, robots, escape.x, escape.z, 1, { buildings, ignoreRobots: true });
       if (target) {
@@ -1207,6 +1215,8 @@ export class Raider extends Robot {
       } else {
         this.retreat = null;
       }
+    } else if (!target && !lastSight && (this.rivalLootTarget || (this.lootRunChest && !this.lootRunChest.opened))) {
+      this._runToward(dt, this.rivalLootTarget ?? this.lootRunChest, world, robots, buildings, time, 1.05);
     } else if (this.exitBuilding) {
       const building = this.exitBuilding;
       const exit = this._doorApproach(building);

@@ -1,6 +1,7 @@
 import { showPackRewards } from './packRewards.js';
 import { bindTouchSelection } from './touchSelection.js';
 import { isAccessItem } from './doorAccess.js';
+import { getSellPrice } from './raidBase.js';
 import { drawOutlinedCanvasText } from './pixelText.js';
 import { moveStacks } from './batchInventory.js';
 import { PLACEABLE_TOOLS, isBinoculars } from './tools.js';
@@ -178,7 +179,7 @@ export class InventoryUI {
     bindTouchSelection(this.root,{
       enabled:()=>this.game.mobile&&this.open,
       resolve:target=>{
-        const slot=target.closest('.inv-item-slot:not(.inv-locked),.inv-chest-slot');if(!slot)return null;
+        const slot=target.closest('.inv-item-slot:not(.inv-locked, #inv-safe-pocket),.inv-chest-slot');if(!slot)return null;
         const container=slot.classList.contains('inv-chest-slot')?'chest':'item',index=Number(slot.dataset.slotIndex);
         return this._itemForContainer(container,index,this.game.player)?{slot,container,index}:null;
       },
@@ -199,7 +200,7 @@ export class InventoryUI {
 
     this.root?.addEventListener('pointerdown',e=>{
       if(!(e.ctrlKey||e.metaKey)||e.button!==0)return;
-      const slot=e.target.closest('.inv-item-slot:not(.inv-locked),.inv-chest-slot');if(!slot)return;
+      const slot=e.target.closest('.inv-item-slot:not(.inv-locked, #inv-safe-pocket),.inv-chest-slot');if(!slot)return;
       const container=slot.classList.contains('inv-chest-slot')?'chest':'item',index=Number(slot.dataset.slotIndex);
       if(!this._itemForContainer(container,index,this.game.player))return;
       e.preventDefault();e.stopImmediatePropagation();
@@ -211,12 +212,13 @@ export class InventoryUI {
   _syncBatchSelection(){
     if(!this.batchSelection)return;
     for(const [token,p] of this.batchSelection)if(!this._itemForContainer(p.container,p.index,this.game.player))this.batchSelection.delete(token);
-    for(const slot of this.root.querySelectorAll('.inv-item-slot,.inv-chest-slot')){const container=slot.classList.contains('inv-chest-slot')?'chest':'item';slot.classList.toggle('item-multi-selected',this.batchSelection.has(container+':'+slot.dataset.slotIndex));}
+    for(const slot of this.root.querySelectorAll('.inv-item-slot:not(#inv-safe-pocket),.inv-chest-slot')){const container=slot.classList.contains('inv-chest-slot')?'chest':'item';slot.classList.toggle('item-multi-selected',this.batchSelection.has(container+':'+slot.dataset.slotIndex));}
   }
   _finishBatchDrag(e){
     const {player,dropTarget}=this.drag;
     this._restoreDragItem();
-    const container=dropTarget?.classList.contains('inv-item-slot')?'item':dropTarget?.classList.contains('inv-chest-slot')?'chest':null;
+    const container=dropTarget?.dataset.dropZone === 'pocket' ? null
+      : dropTarget?.classList.contains('inv-item-slot')?'item':dropTarget?.classList.contains('inv-chest-slot')?'chest':null;
     const ground=!dropTarget&&!this._isPointerOverInventoryPanels(e.clientX,e.clientY);
     if(container||ground){
       const result=moveStacks({item:player.itemSlots,chest:this.chest?.slots??[],ground:Array(this.batchSelection.size).fill(null)},[...this.batchSelection.values()],{container:ground?'ground':container,index:ground?0:Number(dropTarget.dataset.slotIndex)},{item:player.inventoryCapacity,chest:this.chest?.slots.length??0,ground:this.batchSelection.size});
@@ -269,7 +271,9 @@ export class InventoryUI {
 
   openChest(chest) {
     if (!this.running() || this.animating || !chest) return;
-    const inRange = chest.isCorpse
+    const inRange = chest.vehicle
+      ? this.game._isVehicleTrunkInRange(chest.vehicle, this.game.player)
+      : chest.isCorpse
       ? this.game.corpses?.isInInteractRange(this.game.player, chest)
       : this.game.chests?.isInInteractRange(this.game.player, chest);
     if (!inRange) return;
@@ -290,20 +294,27 @@ export class InventoryUI {
     this.chest = chest;
     if (!chest.isCorpse) {
       const stats = this.game.player.raidStats;
-      if (!chest.opened && stats) stats.chestsSearched = (stats.chestsSearched ?? 0) + 1;
+      if (!chest.opened && stats && !chest.vehicle) stats.chestsSearched = (stats.chestsSearched ?? 0) + 1;
       chest.opened = true;
       this.game.audio?.chestOpen(this.game._soundOffset(chest, chest.z));
     } else this.game.audio.cue('corpseLoot', this.game._soundOffset(chest, chest.z));
     this._setChestLayout(true);
+    this.chestPanelRoot?.classList.toggle('vehicle-trunk', Boolean(chest.vehicle));
+    if (chest.vehicle) setElementPixelText(document.getElementById('inv-trunk-title'), 'Trunk', PIXEL_TEXT_SCALE_SM);
     this._openUi();
   }
 
   updatePendingUses(dt) {
     const player = this.game.player;
+    if (this.open && this.chest?.vehicle && !this.game._isVehicleTrunkInRange(this.chest.vehicle, player)) {
+      this.close();
+    }
     const opening = this.pendingChest;
     if (opening) {
-      if (opening.player !== player || !player.alive || this.open
-        || !this.game.chests.isInInteractRange(player, opening.chest)) {
+      const inRange = opening.chest.vehicle
+        ? this.game._isVehicleTrunkInRange(opening.chest.vehicle, player)
+        : this.game.chests.isInInteractRange(player, opening.chest);
+      if (opening.player !== player || !player.alive || this.open || !inRange) {
         this.pendingChest = null;
       } else if ((opening.remaining -= dt) <= 0) {
         this.pendingChest = null;
@@ -351,6 +362,7 @@ export class InventoryUI {
   }
 
   _setChestLayout(chestMode) {
+    this.chestPanelRoot?.classList.remove('vehicle-trunk');
     this.root?.classList.remove('ground-loot-open');
     this.chestEl?.classList.remove('ground-loot-list');
     if (chestMode) {
@@ -576,6 +588,7 @@ export class InventoryUI {
   }
 
   _itemForContainer(container, index, player) {
+    if (container === 'pocket') return player?.safePocket ?? null;
     const hand = this._handIndexFromZone(container);
     if (hand >= 0) return player?.getHandSlotItem(hand);
     if (container === 'equipment') return player?.equipmentSlots[index] ?? null;
@@ -935,6 +948,13 @@ export class InventoryUI {
     title.dataset.rarity = itemTextRarity(item);
     setElementWrappedPixelText(title, getItemDisplayName(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE : PIXEL_TEXT_SCALE + 1, { fillColor: ITEM_TEXT_COLORS[title.dataset.rarity] });
     setElementWrappedPixelText(desc, this._contextDetailText(item), maxTextW, this.game.mobile ? PIXEL_TEXT_SCALE_SM : PIXEL_TEXT_SCALE);
+    const salePrice = getSellPrice(item);
+    if (salePrice > 0 && item.key !== 'cash' && !isCarKeyItem(item)) {
+      const sale = document.createElement('span');
+      sale.className = 'item-sell-price';
+      setElementPixelText(sale, 'Sell price: ' + salePrice * (item.amount ?? 1), PIXEL_TEXT_SCALE_SM);
+      desc.append(sale);
+    }
     if (item.kind === 'weapon' && WEAPONS[item.key]) {
       const required = getWeaponAmmoType(item.key);
       const ammo = item.ammo ?? WEAPONS[item.key].magSize;
@@ -952,6 +972,21 @@ export class InventoryUI {
       desc.append(row);
     }
     actions.innerHTML = '';
+    if (container === 'item' && this.game.raidProfile?.deployed && !isCarKeyItem(item)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'inv-context-btn';
+      this._setBtnLabel(button, 'Safe Pocket');
+      this._bindContextAction(button, () => {
+        if (player.itemSlots[index] !== item || !player.isItemSlotUnlocked(index)) return;
+        player.itemSlots[index] = player.safePocket ?? null;
+        player.safePocket = item;
+        this._hideContextMenu();
+        this.render();
+        this.game._saveRaidCheckpoint();
+      });
+      actions.append(button);
+    }
     if((container==='item'||container==='chest')&&isContainer(item)){
       const btn=document.createElement('button');btn.type='button';btn.className='inv-context-btn';this._setBtnLabel(btn,'Open');
       this._bindContextAction(btn,()=>{
@@ -1508,6 +1543,7 @@ export class InventoryUI {
 
   _dragItemData() {
     if (this.drag?.stashedItem) return this.drag.stashedItem;
+    if (this.drag?.fromType === 'pocket') return this.drag.player.safePocket;
     if (this.drag?.fromType === 'chest') {
       return this.chest?.slots[this.drag.fromIndex ?? -1] ?? null;
     }
@@ -1516,7 +1552,10 @@ export class InventoryUI {
 
   _pickUpDragItem() {
     const { fromType, fromIndex, player } = this.drag ?? {};
-    if (fromType === 'hand0' || fromType === 'main') {
+    if (fromType === 'pocket') {
+      this.drag.stashedItem = player.safePocket;
+      player.safePocket = null;
+    } else if (fromType === 'hand0' || fromType === 'main') {
       const item = player?.suspendHandSlotForDrag(0);
       if (!item) return;
       this.drag.stashedItem = item;
@@ -1548,7 +1587,9 @@ export class InventoryUI {
     const { fromType, fromIndex, player, stashedItem } = this.drag ?? {};
     if (!stashedItem) return;
     if(this.drag.originalItem){for(const key of Object.keys(stashedItem))delete stashedItem[key];Object.assign(stashedItem,this.drag.originalItem);}
-    if (fromType === 'hand0' || fromType === 'main') {
+    if (fromType === 'pocket') {
+      player.safePocket = stashedItem;
+    } else if (fromType === 'hand0' || fromType === 'main') {
       if (!player?.getHandSlotItem(0)) player?.restoreHandSlot(0, stashedItem);
     } else if (fromType === 'hand1' || fromType === 'melee') {
       if (!player?.getHandSlotItem(1)) player?.restoreHandSlot(1, stashedItem);
@@ -1599,6 +1640,7 @@ export class InventoryUI {
   }
 
   _slotItemAt(container, index, player) {
+    if (container === 'pocket') return player?.safePocket ?? null;
     if (container === 'chest') return this.chest?.slots[index] ?? null;
     return player?.itemSlots[index] ?? null;
   }
@@ -1693,6 +1735,8 @@ export class InventoryUI {
 
   _dropTargetFromElement(el) {
     if (!el?.closest) return null;
+    const pocket = el.closest('#inv-safe-pocket');
+    if (pocket) return pocket;
     const hand0 = el.closest('.inv-weapon-slot[data-drop-zone="hand0"]');
     if (hand0 && this._canDropOnHand(0)) return hand0;
     const hand1 = el.closest('.inv-weapon-slot[data-drop-zone="hand1"]');
@@ -1837,7 +1881,7 @@ export class InventoryUI {
     let remaining = { ...bandageItem, amount: Math.floor(bandageItem.amount ?? 1) };
     if (remaining.amount <= 0) return null;
 
-    for (let i = 0; i < CHEST_SLOT_COUNT && remaining.amount > 0; i++) {
+    for (let i = 0; i < chest.length && remaining.amount > 0; i++) {
       const existing = chest[i];
       if (!existing || !bandageItemsMatch(existing, remaining)) continue;
       if ((existing.amount ?? 1) >= BANDAGE_STACK_MAX) continue;
@@ -1927,7 +1971,7 @@ export class InventoryUI {
       if (!remaining.amount || remaining.amount <= 0) return null;
 
       // Merge into existing ammo stacks first.
-      for (let i = 0; i < CHEST_SLOT_COUNT && remaining.amount > 0; i++) {
+      for (let i = 0; i < chest.length && remaining.amount > 0; i++) {
         const existing = chest[i];
         if (!existing) continue;
         if (!ammoItemsMatch(existing, remaining)) continue;
@@ -2054,6 +2098,7 @@ export class InventoryUI {
     document.removeEventListener('pointerup', this._onDragEnd, this._dragListenerOpts);
     document.removeEventListener('pointercancel', this._onDragEnd, this._dragListenerOpts);
     const { pointerId, sourceEl, fromType, fromIndex, moved } = this.drag;
+    if (moved) this._updateDropTarget(e);
     if (sourceEl?.hasPointerCapture?.(pointerId)) {
       sourceEl.releasePointerCapture(pointerId);
     }
@@ -2066,7 +2111,7 @@ export class InventoryUI {
       return;
     }
 
-    if(moved&&e.type==='pointerup'&&this.batchSelection.size>1&&this.batchSelection.has((fromType==='chest'?'chest':'item')+':'+fromIndex)){
+    if(moved&&e.type==='pointerup'&&['item','chest'].includes(fromType)&&this.batchSelection.size>1&&this.batchSelection.has(fromType+':'+fromIndex)){
       this._finishBatchDrag(e);return;
     }
     const { player, dropTarget, stashedItem } = this.drag;
@@ -2077,9 +2122,12 @@ export class InventoryUI {
       hands: structuredClone(player.handSlots),
       equipment: structuredClone(player.equipmentSlots),
       chest: this.chest ? structuredClone(this.chest.slots) : null,
+      pocket: player.safePocket,
     };
 
-    if (moved && e.type === 'pointerup' && dropTarget && stashedItem?.kind === 'ammo') {
+    const pocketDrop = dropTarget?.dataset.dropZone === 'pocket';
+    if (moved && e.type === 'pointerup' && dropTarget && stashedItem?.kind === 'ammo'
+      && fromType !== 'pocket' && !pocketDrop) {
       const zone = dropTarget.classList.contains('inv-chest-slot') ? 'chest' : dropTarget.dataset.dropZone;
       const index = Number(dropTarget.dataset.slotIndex);
       const hand = this._handIndexFromZone(zone);
@@ -2116,7 +2164,10 @@ export class InventoryUI {
     if(stashedItem && dropCell!=null) stashedItem.storageCell=Number(dropCell);
     if (moved && dropTarget && stashedItem) {
       const fromHand = this._handIndexFromZone(fromType);
-      if (fromHand >= 0) {
+      if (pocketDrop || fromType === 'pocket') {
+        placed = this._placePocketDrag(dropTarget, stashedItem, player);
+        this._skipClick = true;
+      } else if (fromHand >= 0) {
         placed = this._placeDragFromHand(fromHand, dropTarget, stashedItem, player);
         if (placed) this._skipClick = true;
       } else if (fromType === 'equipment') {
@@ -2197,6 +2248,7 @@ export class InventoryUI {
       player.itemSlots = beforeDrop.items;
       player.handSlots = beforeDrop.hands;
       player.equipmentSlots = beforeDrop.equipment;
+      player.safePocket = beforeDrop.pocket;
       player._applyActiveHand();
       if (this.chest && beforeDrop.chest) this.chest.slots = beforeDrop.chest;
       placed = false;
@@ -2220,6 +2272,47 @@ export class InventoryUI {
 
     this.drag = null;
     if (moved) this.render();
+    if (placed && (pocketDrop || fromType === 'pocket')) this.game._saveRaidCheckpoint();
+  }
+
+  _placePocketDrag(target, item, player) {
+    const { fromType, fromIndex } = this.drag;
+    const zone = target.dataset.dropZone;
+    const index = Number(target.dataset.slotIndex);
+    if (zone === 'pocket') {
+      if (isCarKeyItem(item)) return false;
+      const previous = player.safePocket;
+      if (fromType === 'item') player.itemSlots[fromIndex] = previous;
+      else if (fromType === 'chest') this.chest.slots[fromIndex] = previous;
+      else if (previous) {
+        const free = player.findStorageSlot(previous);
+        if (free < 0) return false;
+        player.itemSlots[free] = previous;
+      }
+      player.safePocket = item;
+      return true;
+    }
+    if (target.classList.contains('inv-item-slot') || target.classList.contains('inv-chest-slot')) {
+      const container = target.classList.contains('inv-item-slot') ? 'item' : 'chest';
+      if (isCarKeyItem(this._itemForContainer(container, index, player))) return false;
+      player.safePocket = this._placeInSlot(container, index, item);
+      return true;
+    }
+    const hand = this._handIndexFromZone(zone);
+    if (hand >= 0 && canEquipHand(hand, item)) {
+      const previous = player.getHandSlotItem(hand);
+      if (isCarKeyItem(previous) || !player._normalizeHandItem(item)) return false;
+      player.restoreHandSlot(hand, item);
+      player.safePocket = previous;
+      return true;
+    }
+    if (zone === 'equipment' && equipmentSlotFor(item) === index) {
+      const previous = player.equipmentSlots[index];
+      player.restoreEquipmentSlot(index, item);
+      player.safePocket = previous;
+      return true;
+    }
+    return false;
   }
 
   _clearDragVisuals() {
@@ -2455,11 +2548,52 @@ export class InventoryUI {
     else grid.append(slot);
   }
 
+  _renderSafePocket(player) {
+    const wrap = document.getElementById('inv-safe-pocket-wrap');
+    wrap.hidden = !this.game.raidProfile?.deployed;
+    if (wrap.hidden) return;
+    const data = player.safePocket;
+    const signature = JSON.stringify(data ?? null);
+    if (this._slotMatches(wrap, 0, signature, player)) return;
+    const slot = this._makeSlot('inv-item-slot');
+    slot.id = 'inv-safe-pocket';
+    slot.dataset.dropZone = 'pocket';
+    slot.setAttribute('aria-label', 'Safe Pocket / ' + (data ? getItemDisplayName(data) : 'Empty'));
+    slot.title = 'Safe Pocket';
+    if (data) {
+      slot.append(this._itemIcon(data));
+      this._appendDurability(slot, data);
+      this._appendStackCount(slot, this._stackAmount(data));
+      this._bindTooltip(slot, getItemDisplayName(data), data);
+      this._bindItemSlotDrag(slot, 0, player, 'pocket');
+    } else {
+      const label = document.createElement('span');
+      label.className = 'inv-pocket-label';
+      setElementPixelText(label, 'SAFE', PIXEL_TEXT_SCALE_SM);
+      slot.append(label);
+    }
+    slot.addEventListener('click', () => {
+      if (this._skipClick) { this._skipClick = false; return; }
+      const item = player.safePocket;
+      if (!item) return;
+      const index = player.findStorageSlot(item);
+      if (index < 0) {
+        this.game.items.setPickupMsg('Inventory is full.', { error: true });
+        return;
+      }
+      player.itemSlots[index] = item;
+      player.safePocket = null;
+      this.render();
+      this.game._saveRaidCheckpoint();
+    });
+    this._patchSlot(wrap, 0, slot, signature, player);
+  }
+
   render(options = {}) {
     const player = this.game.player;
     if (!player || !this.weaponsEl || !this.itemsEl) return;
     if (this.drag?.moved) return;
-
+    this._renderSafePocket(player);
     this.game._spillLockedInventory();
     this.game._refreshRadar?.();
     const keepContextMenu = !!options.keepContextMenu;

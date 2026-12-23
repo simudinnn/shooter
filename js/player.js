@@ -358,6 +358,7 @@ export class Player {
     this.adrenaline = null;
     this.powerUps = { speed: { until: 0 }, damage: { mult: 1.5, until: 0 } };
     this.itemSlots = Array(ITEM_STORAGE_SIZE).fill(null);
+    this.safePocket = null;
     this.equipmentSlots = Array(EQUIPMENT_SLOT_COUNT).fill(null);
     this._legacyEquipmentDrops = [];
     this.handSlots = [null, null];
@@ -386,6 +387,7 @@ export class Player {
     this.adrenaline = null;
     this.alive = data.alive !== false;
     this.itemSlots = splitOversizedStacks(data.itemSlots.map((s) => (s && !(s.kind==='material'&&REMOVED_MATERIAL_KEYS.includes(s.key)) ? { ...s } : null)));
+    this.safePocket = data.safePocket ? { ...data.safePocket } : null;
     this.equipmentSlots = Array(EQUIPMENT_SLOT_COUNT).fill(null);
     for (const saved of data.equipmentSlots ?? []) {
       if (!saved) continue;

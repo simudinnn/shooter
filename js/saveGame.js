@@ -175,6 +175,7 @@ export function capturePlayerState(player) {
   handSlots: player.handSlots.map((_, index) => player.getHandSlotItem(index)),
   activeHandSlot: player.activeHandSlot ?? 0,
   itemSlots: cloneSlots(player.itemSlots),
+    safePocket: player.safePocket ? structuredClone(player.safePocket) : null,
   equipmentSlots: cloneSlots(player.equipmentSlots),
   learnedBlueprints: [...(player.learnedBlueprints ?? [])],
   powerUps: {

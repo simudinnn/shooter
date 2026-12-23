@@ -1,5 +1,6 @@
 import { resolveBlueprint } from './blueprints.js';
 import { isCarKeyItem } from './materials.js';
+import { isPack } from './containers.js';
 import { doorAccessError, findDoorCredentialSlot, isAccessItem } from './doorAccess.js';
 import { loadStructures, generateStructureMap } from './structures.js';
 import { driveCarFrame, driveCarSortZ, driveCarBlastLift } from './parkedCar.js';
@@ -48,7 +49,7 @@ import {
   entityFeetZ,
   BUILDING_ART_PX,
 } from './buildingGen.js';
-import { chestSpriteName, getItemDisplayName, getItemIconSrc, rollChestLoot } from './loot.js';
+import { chestSpriteName, getItemDisplayName, getItemIconSrc, rollChestLoot, rollChestLootSlot } from './loot.js';
 import { SpriteBank, gunAimTransform, gunPivotHoldOffset, getReloadPoseBlend, getReloadHoldScreenX, getMeleeHoldPose, getHandHoldPose, getWalkSheet, getWalkAnim, getEnemyBodySheet, getEnemyBodyAnim, velToSpriteAngle, getPlayerSheet, getPlayerAnim, getPlayerFlipX, getPlayerBounceY, getPlayerIdleBreathY, getWalkBounceY, resolveFlipX, isMovingForward, CHAR_NATIVE_PX, CHARACTER_SIZE_RATIO, getEnemyNativePx, getEnemyDrawScale, spriteFeetOffset, PARTICLE_FX_NATIVE_PX, getParticleFxSprite, getParticleFxAnim } from './sprites.js';
 import { collectCollisionTargets, moveWithEntityCollision, applyApproachPush, updateLocomotion, isSprintAnimSpeed, entityPushRadius, windowVaultLanding } from './collision.js';
 import { drawCollisionDebug } from './collisionDebug.js';
@@ -617,7 +618,7 @@ class Game {
     let message = '';
     if (profile.deployed) {
       const { raidCheckpoint, ...previous } = profile;
-      const next = loseRaidProfile(previous);
+      const next = loseRaidProfile(previous, raidCheckpoint?.carried?.safePocket);
       this.raidProfile = next;
       this._showRaidResult({
         previous, next, abandoned: true,
@@ -774,7 +775,7 @@ class Game {
     const { raidCheckpoint: _checkpoint, ...previous } = this.raidProfile;
     const carried = capturePlayerState(this.player);
     if (extracted) this.audio.win();
-    const next = extracted ? extractProfile(previous, this.player, this.kills, this.world.nightRaid) : loseRaidProfile(previous);
+    const next = extracted ? extractProfile(previous, this.player, this.kills, this.world.nightRaid) : loseRaidProfile(previous, carried.safePocket);
     const saved = this._writeRaidProfile(next);
     this.raidProfile = next;
     this.hatches = [];
@@ -852,6 +853,9 @@ class Game {
       !challenge.claimed && challenge.progress >= challenge.goal &&
       challengeProgress(previous).some((entry) => entry.id === challenge.id && entry.progress < entry.goal)) : [];
     const notes = completed.map((challenge) => 'Challenge complete / ' + challenge.title);
+    if (carried?.safePocket && !isCarKeyItem(carried.safePocket)) {
+      notes.unshift('Safe Pocket / ' + getItemDisplayName(carried.safePocket) + ' sent to stash');
+    }
     if (!saved) notes.push('Save failed. Progress is available for this session only.');
     const noteList = summary.querySelector('#raid-result-note');
     noteList.replaceChildren();
@@ -1113,6 +1117,7 @@ class Game {
       } else if (e.button === 2 && this.running && !this.paused && !this._panelOpen()) {
         this._onMouseMove(e);
         if (this._nearbyDriveCar()?.locked && this._toggleDriveCar()) return;
+        if (this._tryOpenVehicleTrunk(true)) return;
         if (!this.mobile && this._canCallHatch() && this._callHatch()) return;
         const door = this._getInteractDoor();
         if (door?.lockType && !door.unlocked && this._tryToggleNearbyDoor(door)) return;
@@ -1636,6 +1641,9 @@ class Game {
     this.robots = [];
     this.raiderSpawnSites = new Set();
     this._raidersSpawned = false;
+    this._nextRaiderArrivalAt = 0;
+    this._raiderTracks = [];
+    this._raidWeather = { kind: 'clear', strength: 0, next: 0 };
     this.items = new ItemManager(this.world);
     this.chests = new ChestManager(this.world);
     this.corpses = new CorpseManager(this.world);
@@ -1718,6 +1726,7 @@ class Game {
     await this._paintLoadingProgress(1, 'Entering the Ruins…');
     this.nearestHatch = null;
     this.raidStartedAt = performance.now();
+    this._nextRaiderArrivalAt = this.raidStartedAt / 1000 + 55 + Math.random() * 25;
     this.camFollow = { x: this.player.x, z: this.player.z };
     this._previousCameraTarget = { ...this.camFollow };
     this.nextRaidCheckpointAt = this.raidStartedAt + 3000;
@@ -1729,7 +1738,7 @@ class Game {
 
     this.chunkEntities = new ChunkEntityManager(this.world, this);
     this.chunkEntities.reset();
-    if(!saveData)this._spawnRaiders(0);
+    if(!saveData)this._spawnRaiders();
     else this._raidersSpawned=true;
 
     this._weaponBreathY = 0;
@@ -1966,7 +1975,9 @@ class Game {
           for (let s = Math.max(this._lastWalkStep + 1, 1); s <= walkStep; s++) {
             if (s % 2 === 0) {
               this.audio.footstep(this.player.isSprinting);
-              const radius = playerFootstepRadius(this.player.isSprinting);
+              const weather = this._raidWeather;
+              const radius = playerFootstepRadius(this.player.isSprinting)
+                * (weather.kind === 'rain' ? 1 - weather.strength * 0.3 : 1);
               for (const enemy of this.robots) hearPlayerNoise(enemy, this.player, radius, time);
             }
           }
@@ -2052,18 +2063,25 @@ class Game {
     const runningCar = this.drivenCar?.fuel > 0 && this.drivenCar.health > 0 ? this.drivenCar : null;
     for (const robot of [...this.robots]) {
       if (!robot.alive) continue;
-      if (!pointInViewBounds(simView, robot.x, robot.z, simPad)) continue;
+      if (!robot.lootRunChest && !robot.lootEscape && !pointInViewBounds(simView, robot.x, robot.z, simPad)) continue;
       this._updateEnemyBurn(robot, time);
       if (!robot.alive) continue;
       const previousX = robot.x;
       const previousZ = robot.z;
       const moved = () => Math.hypot(robot.x - previousX, robot.z - previousZ) > dt * 0.15;
       if (robot.type === 'raider') {
+        if (this._updateRaiderLootRun(robot)) continue;
+        this._updateRaiderRivalLoot(robot, time);
         const previousStep = Math.floor(robot.walkPhase / 2);
         robot.updateRaider(dt, this.player, this.world, this.robots, this.chests.chests, this.corpses.corpses,
           this.groundDrops, this.bullets.bullets, this.buildings, time,
           (raider, angle, target) => this._raiderAttack(raider, angle, target, time));
         robot.renderMoving = moved();
+        if (robot.renderMoving && time >= (robot.nextTrackAt ?? 0)) {
+          robot.nextTrackAt = time + 0.42;
+          this._raiderTracks.push({ x: robot.x, z: entityFeetZ(robot), angle: robot.angle, until: time + 24 });
+          if (this._raiderTracks.length > 100) this._raiderTracks.shift();
+        }
         if (robot.renderMoving && Math.floor(robot.walkPhase / 2) > previousStep) {
           const distance = Math.hypot(robot.x - this.player.x, robot.z - this.player.z);
           const volume = 0.2 * Math.max(0, 1 - distance / 45);
@@ -2218,6 +2236,12 @@ class Game {
     this._updateThrownItems(dt, time);
     this._updatePlacedTools(dt,time);
     this._updateCarDamage(dt, time);
+    this._updateRaidConditions(dt, time);
+    if (this.raidProfile?.deployed && !this._isSpawnRevealActive() && time >= this._nextRaiderArrivalAt) {
+      const activeRaiders = this.robots.filter(robot => robot.alive && robot.type === 'raider').length;
+      const arrived = activeRaiders < 8 && this._spawnRaiders({ reinforcement: true });
+      this._nextRaiderArrivalAt = time + (arrived ? 65 + Math.random() * 30 : 18);
+    }
     updateParticles(this.particles, dt, this.world, {
       onCasingLand: (casing) => this.audio.casingLand(this._soundOffset(casing, casing.z)),
     });
@@ -2265,14 +2289,18 @@ class Game {
     };
   }
 
-  _spawnRaiders(time) {
-    if(this._raidersSpawned)return;
-    this._raidersSpawned=true;
+  _spawnRaiders({ reinforcement = false } = {}) {
+    if (!reinforcement) {
+      if (this._raidersSpawned) return 0;
+      this._raidersSpawned = true;
+    }
     const anchors=this.chests.chests.length?[...this.chests.chests]:[{x:this.player.x+36,z:this.player.z,spawnOnly:true}];
     for(let i=anchors.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[anchors[i],anchors[j]]=[anchors[j],anchors[i]];}
-    const limit = 4 + Math.floor(Math.random() * 3);
+    anchors.sort((a, b) => Number(Boolean(b.slots?.some(isPack))) - Number(Boolean(a.slots?.some(isPack))));
+    const limit = reinforcement ? 1 : 4 + Math.floor(Math.random() * 3);
     const bounds = this.world.bounds;
-    for (let i = anchors.length; i < limit * 2; i++) {
+    const fallbackCount = reinforcement ? 8 : Math.max(0, limit * 2 - anchors.length);
+    for (let i = 0; i < fallbackCount; i++) {
       const angle = Math.random() * Math.PI * 2;
       const distance = 65 + Math.random() * 65;
       const x = this.player.x + Math.sin(angle) * distance;
@@ -2282,22 +2310,135 @@ class Game {
       }
     }
     let spawned=0;
+    let assignedLootRun = false;
     for(const chest of anchors){
       if(spawned>=limit)break;
+      if (reinforcement && Math.hypot(chest.x - this.player.x, chest.z - this.player.z) > 145 + TILE * 7) continue;
       const building=chest.homeBuilding;
       for(let attempt=0;attempt<40;attempt++){
         const angle=Math.random()*Math.PI*2,distance=TILE*(2+Math.random()*5);
         const x=chest.x+Math.sin(angle)*distance,z=chest.z+Math.cos(angle)*distance;
         const bounds=this.world.bounds;
         if(bounds&&(x<bounds.minX+2||x>bounds.maxX-2||z<bounds.minZ+2||z>bounds.maxZ-2))continue;
-        if(Math.hypot(x-this.player.x,z-this.player.z)<60||this.robots.some(npc=>npc.alive&&Math.hypot(npc.x-x,npc.z-z)<4))continue;
+        const distanceToPlayer = Math.hypot(x - this.player.x, z - this.player.z);
+        if (distanceToPlayer < 60 || (reinforcement && (distanceToPlayer > 145 || this.isWorldPointOnScreen(x, z, TILE)))
+          || this.robots.some(npc => npc.alive && Math.hypot(npc.x - x, npc.z - z) < 4)) continue;
         const npc=new Raider(x,z,chest.spawnOnly?null:chest);
         const shape=npc.getMoveCollider();
         if(this.world.checkCollisionShape(x,z,{...shape,radius:shape.radius+0.35},false,{buildings:this.buildings}))continue;
         this.raiderSpawnSites.add(building?building.originX+','+building.originZ:'map:'+chest.x+','+chest.z);
+        if (!assignedLootRun && !chest.spawnOnly && !chest.opened && this.hatches.length
+          && (!reinforcement || !this.robots.some(other => other.alive && (other.lootRunChest || other.lootEscape)))) {
+          npc.lootRunChest = chest;
+          assignedLootRun = true;
+        }
         this.robots.push(npc);spawned++;break;
       }
     }
+    return spawned;
+  }
+
+  _updateRaiderLootRun(raider) {
+    if (raider.lootEscape && Math.hypot(raider.x - raider.lootEscape.x, raider.z - raider.lootEscape.z) < 3) {
+      raider.alive = false;
+      this.robots.splice(this.robots.indexOf(raider), 1);
+      return true;
+    }
+    const chest = raider.lootRunChest;
+    if (!chest) return false;
+    if (chest.opened) {
+      raider.lootRunChest = null;
+      return false;
+    }
+    if (Math.hypot(raider.x - chest.x, entityFeetZ(raider) - chest.z) > 2.4) return false;
+    const eligible = item => item && !isCarKeyItem(item) && !['key', 'keycard'].includes(item.key);
+    let index = chest.slots.findIndex(isPack);
+    if (index < 0) index = chest.slots.findIndex(eligible);
+    raider.lootRunChest = null;
+    if (index < 0) return false;
+    raider.escapeLoot = chest.slots[index];
+    chest.slots[index] = null;
+    chest.opened = true;
+    raider.lootEscape = this.hatches.reduce((nearest, hatch) =>
+      Math.hypot(hatch.x - chest.x, hatch.z - chest.z) < Math.hypot(nearest.x - chest.x, nearest.z - chest.z)
+        ? hatch : nearest);
+    return false;
+  }
+
+  _updateRaiderRivalLoot(raider, time) {
+    if (raider.lootEscape || raider.loot.length >= 2 || time < (raider.nextLootScanAt ?? 0)) return;
+    raider.nextLootScanAt = time + 0.6;
+    raider.rivalLootTarget = null;
+    let nearest = 14;
+    for (const drop of this.groundDrops.drops) {
+      if (!drop.raiderLoot || isCarKeyItem(drop.item)) continue;
+      const gap = Math.hypot(drop.x - raider.x, drop.z - entityFeetZ(raider));
+      if (gap >= nearest) continue;
+      nearest = gap;
+      raider.rivalLootTarget = drop;
+    }
+    const drop = raider.rivalLootTarget;
+    if (!drop || nearest > 1.65 || raider.reactionTarget?.alive
+      || this.world.segmentBlocked(raider.x, entityFeetZ(raider), drop.x, drop.z, 0.08, false, null, { solidTrace: true })) return;
+    raider.loot.push(drop.item);
+    this.groundDrops.remove(drop);
+    raider.rivalLootTarget = null;
+  }
+
+  _updateRaidConditions(dt, time) {
+    const weather = this._raidWeather;
+    if (!this.raidProfile?.deployed) return;
+    if (!weather.next) {
+      weather.next = time + 18 + Math.random() * 22;
+    }
+    if (time >= weather.next) {
+      if (weather.kind === 'clear') {
+        weather.kind = Math.random() < 0.6 ? 'rain' : 'fog';
+        weather.next = time + 35 + Math.random() * 45;
+      } else {
+        weather.next = time + 28 + Math.random() * 35;
+        weather.clearing = true;
+      }
+    }
+    weather.strength += Math.max(-dt / 5, Math.min(dt / 5,
+      (weather.kind === 'clear' || weather.clearing ? 0 : 1) - weather.strength));
+    if (weather.clearing && weather.strength <= 0) {
+      weather.kind = 'clear';
+      weather.clearing = false;
+    }
+    while (this._raiderTracks[0]?.until <= time) this._raiderTracks.shift();
+  }
+
+  _drawRaidWeather(ctx, time) {
+    const weather = this._raidWeather;
+    if (!weather?.strength) return;
+    ctx.save();
+    if (weather.kind === 'rain') {
+      ctx.fillStyle = '#283248';
+      ctx.globalAlpha = weather.strength * 0.12;
+      ctx.fillRect(0, 0, INTERNAL_W, INTERNAL_H);
+      ctx.globalAlpha = weather.strength * 0.25;
+      ctx.strokeStyle = '#a1b4c5';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const fall = this._reducedMotion.matches ? 0 : time * 220;
+      for (let i = 0; i < 44; i++) {
+        const x = ((i * 193 + fall * 0.27) % (INTERNAL_W + 20)) - 10;
+        const y = ((i * 137 + fall * (1 + i % 3 * 0.12)) % (INTERNAL_H + 20)) - 10;
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 3, y + 11);
+      }
+      ctx.stroke();
+    } else {
+      const fog = ctx.createRadialGradient(INTERNAL_W / 2, INTERNAL_H / 2, 20,
+        INTERNAL_W / 2, INTERNAL_H / 2, Math.min(INTERNAL_W, INTERNAL_H) * 0.58);
+      fog.addColorStop(0, '#a7aec41a');
+      fog.addColorStop(1, '#666d86b8');
+      ctx.fillStyle = fog;
+      ctx.globalAlpha = weather.strength * (this.world.nightRaid ? 0.43 : 0.75);
+      ctx.fillRect(0, 0, INTERNAL_W, INTERNAL_H);
+    }
+    ctx.restore();
   }
 
   _selectRaidHand(index) {
@@ -2585,6 +2726,7 @@ class Game {
       raider.swingStartedAt = time;
       const damage = Math.round(melee.damage * (isZombieType(target.type) ? 0.75 : 0.55));
       this.audio.melee(this._soundOffset(raider));
+      if (target.type === 'raider') target.lootRival = raider;
       if (car) this._damageCar(car, damage);
       else if (target !== this.player) this._damageRobot(target, damage, raider.x, raider.z, null, false);
       else if (target.takeDamage(damage, time)) {
@@ -2644,6 +2786,7 @@ class Game {
       alert: this.player.canSeeEnemyOnScreen(robot),
     })) return;
     const isRaider = robot.type === 'raider';
+    if (isRaider && bullet?.enemyOwner?.type === 'raider') robot.lootRival = bullet.enemyOwner;
     const soundOffset = this._soundOffset(robot);
     if (isRaider || isZombieType(robot.type)) {
       if (isRaider) this.audio.playerHurt(soundOffset);
@@ -2668,8 +2811,8 @@ class Game {
         const weapon = WEAPONS[robot.weaponKey];
         const night = this.world.nightRaid;
         const loot = [
-          ...robot.loot.filter(item => item && item.key !== 'key' && item.key !== 'keycard'
-            && Math.random() < (night ? 0.72 : 0.45)),
+          ...(robot.escapeLoot ? [robot.escapeLoot] : []),
+          ...robot.loot,
           ...(Math.random() < (night ? 0.23 : 0.13) ? [{
             kind: weapon ? 'weapon' : 'melee', key: robot.weaponKey, durability: 45 + Math.floor(Math.random() * 31),
             ...(weapon && { ammo: robot.ammo }),
@@ -2685,8 +2828,9 @@ class Game {
         else if (suppliesRoll >= 0.24 && suppliesRoll < 0.38) loot.push({ kind: 'throwable', key: 'molotov', amount: 1 });
         else if (suppliesRoll >= 0.38 && suppliesRoll < 0.7) loot.push({ kind: 'material', key: 'cash', amount: 12 + Math.floor(Math.random() * 29) });
         for (const item of loot) {
-          const reward = resolveBlueprint(item, this.world.shopBlueprints);
-          this.groundDrops.dropAt(robot.x, robot.z, reward, null, { preserve: true });
+          const reward = item === robot.escapeLoot || robot.loot.includes(item) ? item : resolveBlueprint(item, this.world.shopBlueprints);
+          const drop = this.groundDrops.dropAt(robot.x, robot.z, reward, null, { preserve: true });
+          if (drop) drop.raiderLoot = true;
         }
         const index = this.robots.indexOf(robot);
         if (index >= 0) this.robots.splice(index, 1);
@@ -2977,6 +3121,47 @@ class Game {
       && Math.hypot(prop.x - this.player.x, prop.z - this.player.z) <= 5) ?? null;
   }
 
+  _vehicleTrunkPoint(car) {
+    const offset = car.obstacle.halfH + 0.35;
+    return { x: car.x + Math.sin(car.angle) * offset, z: car.z + Math.cos(car.angle) * offset };
+  }
+
+  _isVehicleTrunkInRange(car, player) {
+    if (!player?.alive || this.drivenCar || car.locked || car.exploded || Math.abs(car.speed) > 0.5) return false;
+    const point = this._vehicleTrunkPoint(car);
+    const dx = player.x - car.x;
+    const dz = entityFeetZ(player) - car.z;
+    return dx * Math.sin(car.angle) + dz * Math.cos(car.angle) >= car.obstacle.halfH - 0.4
+      && Math.hypot(player.x - point.x, entityFeetZ(player) - point.z) <= 2.7;
+  }
+
+  _getVehicleTrunkCar(hoverOnly = false) {
+    if (this._panelOpen() || this._pendingVault || this.inventoryUI.pendingHeal) return null;
+    return this.world.driveCars?.find(car => {
+      if (!this._isVehicleTrunkInRange(car, this.player)) return false;
+      if (!hoverOnly) return true;
+      const point = this._vehicleTrunkPoint(car);
+      const screen = this._worldToScreen(point.x, point.z);
+      return Math.hypot(screen.x - this.mouse.sx, screen.y - this.mouse.sy) <= 23;
+    }) ?? null;
+  }
+
+  _tryOpenVehicleTrunk(hoverOnly = false) {
+    const car = this._getVehicleTrunkCar(hoverOnly);
+    if (!car) return false;
+    if (!car.trunk) {
+      car.trunk = { vehicle: car, opened: false, slots: Array(4).fill(null), ...this._vehicleTrunkPoint(car) };
+      for (let i = 0; i < (car.pickup ? 3 : 2); i++) {
+        const loot = rollChestLootSlot(this.world.nightRaid);
+        if (loot && !isCarKeyItem(loot)) car.trunk.slots[i] = resolveBlueprint(loot, this.world.shopBlueprints) ?? loot;
+      }
+      if (!car.trunk.slots.some(Boolean)) car.trunk.slots[0] = { kind: 'material', key: 'cash', amount: 8 };
+    }
+    Object.assign(car.trunk, this._vehicleTrunkPoint(car));
+    this.inventoryUI.openChest(car.trunk);
+    return true;
+  }
+
   _carRequiresKeys(car) {
     return car?.locked && this._findCarKeySlot() < 0;
   }
@@ -3195,6 +3380,13 @@ class Game {
       car.exploded = true;
       car.explodedAt = time;
       car.speed = 0;
+      if (car.trunk) {
+        const point = this._vehicleTrunkPoint(car);
+        for (const item of car.trunk.slots) {
+          if (item) this.groundDrops.dropAt(point.x, point.z, item, null, { preserve: true });
+        }
+        car.trunk.slots.fill(null);
+      }
       const wreckFrame = driveCarFrame(car.wreckSheet, car.angle);
       if (wreckFrame) {
         car.driveFrame = wreckFrame;
@@ -3265,6 +3457,7 @@ class Game {
 
   _tryInteract() {
     if (this._isSpawnRevealActive()) return false;
+    if (this.mobile && this._tryOpenVehicleTrunk()) return true;
     if (this._toggleDriveCar()) return true;
     if (this._callHatch()) return true;
     if (this.mobile) {
@@ -4181,6 +4374,18 @@ class Game {
     const bakedShade = (x, z) => drawShadows && BAKED_SHADOWS && this.world.isInBakedShadow?.(x, z);
     const lit = (x, z) => pointInWallLight(this._wallLight, x, z);
     const lightPath = this._wallLight && makeWallLightPath(this._wallLight, worldToScreen);
+    for (const track of this._raiderTracks ?? []) {
+      if (!inView(track.x, track.z, TILE) || !lit(track.x, track.z)) continue;
+      const point = worldToScreen(track.x, track.z);
+      ctx.save();
+      ctx.translate(point.x, point.y);
+      ctx.rotate(-track.angle);
+      ctx.globalAlpha = 0.55 * Math.min(1, Math.max(0, track.until - drawTime) / 8);
+      ctx.fillStyle = '#21130e';
+      ctx.fillRect(-3, -3, 2, 4);
+      ctx.fillRect(1, 1, 2, 4);
+      ctx.restore();
+    }
     const drawList = this._drawListScratch;
     drawList.length = 0;
     const shadowBounds = (x, z, size) => {
@@ -5121,6 +5326,7 @@ class Game {
       ctx.fillRect(0, 0, INTERNAL_W, INTERNAL_H);
     }
 
+    this._drawRaidWeather(ctx, drawTime);
     if (showBinocularMask) {
       const opacity = this._binocularMaskOpacity;
       ctx.save();
@@ -5495,10 +5701,13 @@ class Game {
     }
     const keysRequired = this._carRequiresKeys(nearbyCar);
     const vehicleName = fuelCar?.pickup ? 'pickup' : 'car';
+    const trunkCar = this._getVehicleTrunkCar(!this.mobile);
     const carAction = this.drivenCar ? 'Exit ' + vehicleName
+      : trunkCar ? null
       : nearbyCar ? (nearbyCar.locked ? 'Unlock ' : 'Drive ') + vehicleName : null;
     const carCredential = nearbyCar?.locked ? { kind: 'material', key: 'car_keys' } : null;
-    const mobileAction = carAction ? ['open_door', keysRequired ? 'Car Keys required' : carAction, carCredential]
+    const mobileAction = trunkCar ? ['pick_up', 'Open trunk']
+      : carAction ? ['open_door', keysRequired ? 'Car Keys required' : carAction, carCredential]
       : canCallHatch ? ['pick_up', 'Call extract']
       : window ? ['jump_through_window', 'Climb through window']
       : doorCredential ? ['open_door', doorCredentialSlot < 0
@@ -5536,12 +5745,12 @@ class Game {
       }
     }
 
-    const credential = carAction ? carCredential : canCallHatch || (this.mobile && window) ? null : doorCredential;
+    const credential = carAction ? carCredential : trunkCar || canCallHatch || (this.mobile && window) ? null : doorCredential;
     const missingCredential = credential && (carAction ? keysRequired : doorCredentialSlot < 0);
     const mobileCredentialUse = this.mobile && credential && !missingCredential;
     const itemFirst = missingCredential || mobileCredentialUse;
     const showPrompt = !this.paused && !this._panelOpen() && !this._isSpawnRevealActive()
-      && (carAction || canCallHatch || window || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
+      && (trunkCar || carAction || canCallHatch || window || canToggleDoor || canOpenChest || canOpenCorpse || canPickupDrop);
     this._mobileCredentialPrompt = showPrompt && mobileCredentialUse
       ? carAction ? { action: 'vehicle', target: nearbyCar } : { action: 'door', target: interactDoor }
       : null;
@@ -5551,11 +5760,11 @@ class Game {
       const doorVerb = interactDoor?.doorOpen ? 'close' : 'open';
       const credentialSrc = credential ? getItemIconSrc(credential) : '';
       const promptIconSrc = mobileActionIcon || credentialSrc;
-      const text = missingCredential ? 'required' : mobileCredentialUse ? 'use' : credential ? 'to use' : carAction ? 'to ' + carAction.toLowerCase() : canCallHatch ? 'to call extract' : window ? 'to jump through window' : canToggleDoor
+      const text = trunkCar ? 'to open trunk' : missingCredential ? 'required' : mobileCredentialUse ? 'use' : credential ? 'to use' : carAction ? 'to ' + carAction.toLowerCase() : canCallHatch ? 'to call extract' : window ? 'to jump through window' : canToggleDoor
         ? (lockedLabel ?? ('to ' + doorVerb + ' door'))
         : canOpenCorpse ? 'to loot' : pickupDrop ? pickupDrop.label : 'to open';
       const action = missingCredential ? 'credential-required' : mobileCredentialUse ? 'credential-use'
-        : this.mobile ? 'nearby' : credential ? 'right_click'
+        : this.mobile ? 'nearby' : trunkCar || credential ? 'right_click'
         : carAction || canCallHatch ? 'e' : window ? 'space' : 'right_click';
       if (prompt.dataset.text !== text || prompt.dataset.action !== action || prompt.dataset.icon !== promptIconSrc) {
         const icon = document.createElement('span');
@@ -5580,9 +5789,9 @@ class Game {
           + (credential && !missingCredential ? ' ' + getItemDisplayName(credential) : ''));
       }
       const car = fuelCar;
-      const subject = car ?? (this.mobile ? prop : null);
+      const subject = trunkCar ? this._vehicleTrunkPoint(trunkCar) : car ?? (this.mobile ? prop : null);
       const point = subject && this._worldToScreen(subject.x, subject.z);
-      const anchor = point && this._internalScreenToClient(point.x, point.y + (car?.stackHalfDepth ?? TILE / 2) * PPU);
+      const anchor = point && this._internalScreenToClient(point.x, point.y + (trunkCar ? 0 : car?.stackHalfDepth ?? TILE / 2) * PPU);
       prompt.style.left = (anchor?.x ?? this.mouse.clientX) + 'px';
       prompt.style.top = (anchor ? anchor.y + 8 : this.mouse.clientY - 72) + 'px';
       prompt.style.bottom = 'auto';

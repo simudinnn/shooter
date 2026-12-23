@@ -171,6 +171,8 @@ export function deployProfile(profile) {
 
 export function extractProfile(profile, player, kills, night = false) {
   const kit = capturePlayerState(player);
+  const stash = recoverSafePocket(profile, kit.safePocket);
+  kit.safePocket = null;
   for (const field of ['itemSlots', 'handSlots', 'equipmentSlots']) {
     kit[field] = kit[field].map(item => isCarKeyItem(item) ? null : item);
   }
@@ -189,12 +191,20 @@ export function extractProfile(profile, player, kills, night = false) {
     nightRaiderKills: (profile.nightRaiderKills ?? 0) + (night ? player.raidStats?.extractedRaiderKills ?? 0 : 0),
     extractedKills: profile.extractedKills + kills,
     extractions: profile.extractions + 1,
+    stash,
     kit,
   };
 }
 
-export function loseRaidProfile(profile) {
-  return { ...profile, deployed: false, losses: profile.losses + 1 };
+function recoverSafePocket(profile, item) {
+  if (!item || isCarKeyItem(item)) return profile.stash;
+  const next = { ...profile, stash: [...profile.stash] };
+  if (!storeInStash(next, new Player(), [item])) next.stash.push(structuredClone(item));
+  return next.stash;
+}
+
+export function loseRaidProfile(profile, safePocket = null) {
+  return { ...profile, stash: recoverSafePocket(profile, safePocket), deployed: false, losses: profile.losses + 1 };
 }
 
 const STARTER_SHOP = new Set(['pistol_box', 'apple', 'crowbar', 'wooden_bat', 'glock']);
@@ -1987,6 +1997,13 @@ export class RaidBase {
     if (typeof detail === 'string') this.pixelLabel(description, detail || getItemDescription(item), 250);
     else for (const line of description.querySelectorAll('p')) {
       if (line.textContent) this.pixelLabel(line, line.textContent, 250);
+    }
+    const salePrice = getSellPrice(item);
+    if (salePrice > 0 && item.key !== 'cash' && !isCarKeyItem(item)) {
+      const sale = document.createElement('span');
+      sale.className = 'item-sell-price';
+      this.pixelLabel(sale, 'Sell price: ' + salePrice * (item.amount ?? 1));
+      description.append(sale);
     }
     if (item.kind === 'weapon' && WEAPONS[item.key]) {
       const required = getWeaponAmmoType(item.key);
