@@ -614,6 +614,8 @@ export function updateParticles(particles, dt, world = null, callbacks = null) {
                 p._landSnd = true;
                 callbacks?.onCasingLand?.(p);
               }
+              particles.splice(i, 1);
+              continue;
             }
 
             if (p.kind === 'blood') {

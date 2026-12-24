@@ -6590,7 +6590,6 @@ body.game-active .car-meter-fill {
   aspect-ratio: 1;
   touch-action: none;
 }
-#inv-safe-pocket .inv-pocket-label img { width: auto; max-width: 80%; height: auto; }
 .item-sell-price { display: block; margin-top: 4px; }
 
 #raid-results {

@@ -1642,8 +1642,7 @@ class Game {
     this.raiderSpawnSites = new Set();
     this._raidersSpawned = false;
     this._nextRaiderArrivalAt = 0;
-    this._raiderTracks = [];
-    this._raidWeather = { kind: 'clear', strength: 0, next: 0 };
+    this._raidWeather = { kind: 'clear', strength: 0, next: 0, splashes: [], nextSplashAt: 0 };
     this.items = new ItemManager(this.world);
     this.chests = new ChestManager(this.world);
     this.corpses = new CorpseManager(this.world);
@@ -2077,11 +2076,6 @@ class Game {
           this.groundDrops, this.bullets.bullets, this.buildings, time,
           (raider, angle, target) => this._raiderAttack(raider, angle, target, time));
         robot.renderMoving = moved();
-        if (robot.renderMoving && time >= (robot.nextTrackAt ?? 0)) {
-          robot.nextTrackAt = time + 0.42;
-          this._raiderTracks.push({ x: robot.x, z: entityFeetZ(robot), angle: robot.angle, until: time + 24 });
-          if (this._raiderTracks.length > 100) this._raiderTracks.shift();
-        }
         if (robot.renderMoving && Math.floor(robot.walkPhase / 2) > previousStep) {
           const distance = Math.hypot(robot.x - this.player.x, robot.z - this.player.z);
           const volume = 0.2 * Math.max(0, 1 - distance / 45);
@@ -2389,14 +2383,14 @@ class Game {
     const weather = this._raidWeather;
     if (!this.raidProfile?.deployed) return;
     if (!weather.next) {
-      weather.next = time + 18 + Math.random() * 22;
+      weather.next = time + 90 + Math.random() * 50;
     }
     if (time >= weather.next) {
       if (weather.kind === 'clear') {
         weather.kind = Math.random() < 0.6 ? 'rain' : 'fog';
-        weather.next = time + 35 + Math.random() * 45;
+        weather.next = time + (weather.kind === 'rain' ? 100 + Math.random() * 60 : 45 + Math.random() * 30);
       } else {
-        weather.next = time + 28 + Math.random() * 35;
+        weather.next = time + 90 + Math.random() * 50;
         weather.clearing = true;
       }
     }
@@ -2406,7 +2400,38 @@ class Game {
       weather.kind = 'clear';
       weather.clearing = false;
     }
-    while (this._raiderTracks[0]?.until <= time) this._raiderTracks.shift();
+    this._updateRainSplashes(weather, time);
+  }
+
+  _updateRainSplashes(weather, time) {
+    while (weather.splashes[0]?.until <= time) weather.splashes.shift();
+    if (weather.kind !== 'rain' || weather.strength < 0.1 || this._reducedMotion.matches
+      || time < weather.nextSplashAt) return;
+    weather.nextSplashAt = time + 0.09;
+    const view = this.getViewBoundsWorld(0);
+    for (let i = 0; i < 5; i++) {
+      const x = view.minX + Math.random() * (view.maxX - view.minX);
+      const z = view.minZ + Math.random() * (view.maxZ - view.minZ);
+      if (this.world.isIndoorAt?.(x, z) || this.world.checkCollision(x, z, 0.1)) continue;
+      weather.splashes.push({ x, z, until: time + 0.22 });
+    }
+  }
+
+  _drawRainSplashes(ctx, time, worldToScreen) {
+    const weather = this._raidWeather;
+    if (!weather?.splashes.length || this._reducedMotion.matches) return;
+    ctx.save();
+    ctx.fillStyle = '#b2c7dc';
+    for (const splash of weather.splashes) {
+      const remaining = Math.min(1, Math.max(0, (splash.until - time) / 0.22));
+      const point = worldToScreen(splash.x, splash.z);
+      const spread = 1 + (1 - remaining) * 4;
+      ctx.globalAlpha = remaining * weather.strength * 0.65;
+      ctx.fillRect(point.x - spread, point.y - 1, 2, 1);
+      ctx.fillRect(point.x + spread - 2, point.y - 1, 2, 1);
+      if (remaining > 0.55) ctx.fillRect(point.x, point.y - 3, 1, 2);
+    }
+    ctx.restore();
   }
 
   _drawRaidWeather(ctx, time) {
@@ -2421,7 +2446,7 @@ class Game {
       ctx.strokeStyle = '#a1b4c5';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      const fall = this._reducedMotion.matches ? 0 : time * 220;
+      const fall = this._reducedMotion.matches ? 0 : time * 270;
       for (let i = 0; i < 44; i++) {
         const x = ((i * 193 + fall * 0.27) % (INTERNAL_W + 20)) - 10;
         const y = ((i * 137 + fall * (1 + i % 3 * 0.12)) % (INTERNAL_H + 20)) - 10;
@@ -4282,6 +4307,7 @@ class Game {
     for (const building of visibleBuildings) {
       drawBuildingFloors(ctx, building, worldToScreen, tilePx, this.sprites);
     }
+    this._drawRainSplashes(ctx, drawTime, worldToScreen);
 
     for (const hatch of this.hatches ?? []) {
       if (!inView(hatch.x, hatch.z, EXTRACT_RADIUS)) continue;
@@ -4374,18 +4400,6 @@ class Game {
     const bakedShade = (x, z) => drawShadows && BAKED_SHADOWS && this.world.isInBakedShadow?.(x, z);
     const lit = (x, z) => pointInWallLight(this._wallLight, x, z);
     const lightPath = this._wallLight && makeWallLightPath(this._wallLight, worldToScreen);
-    for (const track of this._raiderTracks ?? []) {
-      if (!inView(track.x, track.z, TILE) || !lit(track.x, track.z)) continue;
-      const point = worldToScreen(track.x, track.z);
-      ctx.save();
-      ctx.translate(point.x, point.y);
-      ctx.rotate(-track.angle);
-      ctx.globalAlpha = 0.55 * Math.min(1, Math.max(0, track.until - drawTime) / 8);
-      ctx.fillStyle = '#21130e';
-      ctx.fillRect(-3, -3, 2, 4);
-      ctx.fillRect(1, 1, 2, 4);
-      ctx.restore();
-    }
     const drawList = this._drawListScratch;
     drawList.length = 0;
     const shadowBounds = (x, z, size) => {

@@ -620,7 +620,7 @@ export class InventoryUI {
   }
 
   _collectInventoryIconPaths() {
-    const paths = new Set([INV_LOCK_SRC]);
+    const paths = new Set([INV_LOCK_SRC, 'assets/ui/safe_pocket.png']);
     const player = this.game.player;
     if (!player) return paths;
     for (let h = 0; h < HAND_SLOT_COUNT; h++) {
@@ -2567,10 +2567,10 @@ export class InventoryUI {
       this._bindTooltip(slot, getItemDisplayName(data), data);
       this._bindItemSlotDrag(slot, 0, player, 'pocket');
     } else {
-      const label = document.createElement('span');
-      label.className = 'inv-pocket-label';
-      setElementPixelText(label, 'SAFE', PIXEL_TEXT_SCALE_SM);
-      slot.append(label);
+      const icon = this._slotIcon('assets/ui/safe_pocket.png');
+      icon.classList.add('inv-slot-label');
+      slot.append(icon);
+      this._bindTooltip(slot, 'Safe Pocket');
     }
     slot.addEventListener('click', () => {
       if (this._skipClick) { this._skipClick = false; return; }

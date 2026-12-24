@@ -299,7 +299,7 @@ export class AuthoredRaidWorld extends World {
     const alphaByImage = new WeakMap();
     const span = CHUNK_TILES * 16;
     const scale = 16 / TILE;
-    const stamp = (target, image, left, foot, width, height, compression, sideWall = false) => {
+    const stamp = (target, image, left, foot, width, height, compression, sideWall = false, stepped = false) => {
       if (!image) return;
       let source = alphaByImage.get(image);
       if (!source) {
@@ -351,13 +351,16 @@ export class AuthoredRaidWorld extends World {
         // Forward-project every opaque sprite pixel so thin details survive the flattening.
         const stretchX = width / image.width;
         const stretchY = height / image.height;
-        for (let sy = 0; sy <= bottom; sy++) {
-          const distance = (bottom - sy) * stretchY * compression;
+        const rowStep = stepped ? 2 : 1;
+        const thickness = stepped ? 1 : Math.max(1, Math.ceil(stretchY * compression));
+        for (let row = 0; row <= bottom; row += rowStep) {
+          const sy = bottom - row;
+          const distance = stepped ? row / rowStep + 1 : row * stretchY * compression;
           const y = Math.round(ground + distance);
           for (let sx = 0; sx < image.width; sx++) {
             if (rgba[(sy * image.width + sx) * 4 + 3] < 32) continue;
-            const x = Math.round(left + sx * stretchX + distance * 0.75);
-            for (let dy = 0; dy < Math.max(1, Math.ceil(stretchY * compression)); dy++) {
+            const x = Math.round(left + sx * stretchX + distance * (stepped ? 1 : 0.75));
+            for (let dy = 0; dy < thickness; dy++) {
               for (let dx = 0; dx < Math.max(1, Math.ceil(stretchX)); dx++) put(x + dx, y + dy);
             }
           }
@@ -372,7 +375,7 @@ export class AuthoredRaidWorld extends World {
       const height = layout?.height ?? Math.round(image.height * size);
       const left = prop.x * scale + (layout ? layout.x - 8 : -width / 2);
       const compression = prop.tree ? 0.62 : prop.wall ? 0.49 : 0.62;
-      stamp(target, image, left, prop.z * scale + 8, width, height, compression, prop.wall && layout?.width === 4);
+      stamp(target, image, left, prop.z * scale + 8, width, height, compression, prop.wall && layout?.width === 4, !prop.wall);
     };
     for (const prop of this.mapProps) {
       if (prop.ySort === false || prop.driveSheet) continue;
@@ -399,7 +402,7 @@ export class AuthoredRaidWorld extends World {
     }
     for (const chest of this.mapChests) {
       stamp(staticMasks, chest.image, chest.x * scale - 8, chest.z * scale + chest.spriteHeight - 8,
-        chest.spriteWidth, chest.spriteHeight, 0.4);
+        chest.spriteWidth, chest.spriteHeight, 0.4, false, true);
     }
     for (const [key, chunk] of this.mapGround) {
       chunk.staticShadow = staticMasks.get(key);
